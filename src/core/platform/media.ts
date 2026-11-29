@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { localTrackId, videoIdFromTrackId, youtubeTrackId } from '../library/ids';
 import type { Track } from '../library/types';
+import { safeArtworkUrl } from '../library/artwork';
 
 /**
  * The native seam for turning a Track into a loopback URL.
@@ -15,6 +16,9 @@ interface ResolvedTrackResponse {
   duration: number;
   video_id: string;
   path: string;
+  artist?: string | null;
+  album?: string | null;
+  art_url?: string | null;
 }
 
 interface ResolvedSource {
@@ -33,11 +37,11 @@ export async function resolveYouTubeTrack(url: string): Promise<Track> {
   const track: Track = {
     id,
     title: result.title,
-    artist: null,
-    album: null,
+    artist: metadataText(result.artist),
+    album: metadataText(result.album),
     durationSec: finiteDuration(result.duration),
     source: 'youtube',
-    artUrl: null,
+    artUrl: safeArtworkUrl(result.art_url),
     filePath: null,
     addedAt: Date.now(),
   };
@@ -121,4 +125,10 @@ function finiteDuration(value: number): number {
 function basename(path: string): string {
   const name = path.split(/[\\/]/).pop();
   return name && name.length > 0 ? name : 'local file';
+}
+
+function metadataText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text && text !== 'NA' ? text : null;
 }

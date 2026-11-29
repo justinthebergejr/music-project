@@ -30,6 +30,9 @@ struct ResolvedResponse {
     title: String,
     duration: f64,
     video_id: String,
+    artist: Option<String>,
+    album: Option<String>,
+    art_url: Option<String>,
     /// Canonical cache path. Used only to protect the file currently playing from LRU
     /// eviction; the webview still reads media through the loopback id, never this path.
     path: String,
@@ -222,6 +225,9 @@ async fn resolve_track(
             title: resolved.title,
             duration: resolved.duration,
             video_id: resolved.video_id,
+            artist: resolved.artist,
+            album: resolved.album,
+            art_url: resolved.art_url,
             path: resolved.path,
         })
     })

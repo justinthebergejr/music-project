@@ -1,5 +1,6 @@
 import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
 import { Icon } from './AppShell';
+import { TrackArtwork } from './TrackArtwork';
 
 export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
@@ -20,10 +21,7 @@ export function NowPlaying({
   return (
     <div className="now-playing">
       <div className="player-heading"><span>Now playing</span><span className="status-pill">{state}</span></div>
-      <div className="artwork-fallback" role="img" aria-label="Malice placeholder artwork; album artwork not loaded">
-        <div className="artwork-sun" />
-        <span>MALICE / SOUND IN MOTION</span>
-      </div>
+      <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
       <div className="player-meta">
         <h2>{track?.title ?? 'Your next listen awaits'}</h2>
         <p>{track?.artist ?? (loaded ? 'Artist unavailable' : 'Resolve a YouTube URL to get started.')}</p>
@@ -48,7 +46,7 @@ export function NowPlaying({
       <input id="player-volume" type="range" min={0} max={1} step={0.01} value={volume}
         onChange={(event) => onVolume(Number(event.target.value))} />
       {error && <p className="playback-error" role="alert">{error.message}</p>}
-      <p className="player-footnote">Smoke-test baseline · artwork is a placeholder.<br />Account connection and lyrics come later.</p>
+      <p className="player-footnote">Artwork uses the available YouTube thumbnail, with a fallback if unavailable.<br />Account connection and lyrics come later.</p>
     </div>
   );
 }

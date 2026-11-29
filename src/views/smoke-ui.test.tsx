@@ -45,4 +45,17 @@ describe('smoke-test product baseline', () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain('3:11');
   });
+
+  it('shows supplied artwork and artist but retains album only in track data', () => {
+    const html = renderToStaticMarkup(player({
+      ...empty, track: { id: 'yt:metadata', title: 'What You Know', artist: 'Two Door Cinema Club',
+        album: 'Tourist History', artUrl: 'https://i.ytimg.com/vi/metadata/hqdefault.jpg',
+        source: 'youtube', filePath: null, addedAt: 0, durationSec: 191 },
+    }));
+    expect(html).toContain('Two Door Cinema Club');
+    expect(html).toContain('alt="Artwork for What You Know"');
+    expect(html).toContain('referrerPolicy="no-referrer"');
+    expect(html).not.toContain('Tourist History');
+    expect(html).not.toContain('artwork-sun');
+  });
 });

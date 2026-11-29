@@ -32,6 +32,9 @@ pub struct ResolvedTrack {
     pub title: String,
     pub duration: f64,
     pub video_id: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub art_url: Option<String>,
 }
 
 pub fn validate_url(raw: &str) -> Result<Url, String> {
@@ -85,14 +88,8 @@ pub fn resolve_audio(bin: &Path, raw_url: &str, cache_dir: &Path) -> Result<Reso
         "-o".into(),
         out_template,
         "--print".into(),
-        "MALICE_TITLE=%(title)s".into(),
-        "--print".into(),
-        "MALICE_DURATION=%(duration)s".into(),
-        "--print".into(),
-        "MALICE_ID=%(id)s".into(),
-        // after_move stages print last, so fields are tagged rather than positional.
-        "--print".into(),
-        "after_move:MALICE_PATH=%(filepath)s".into(),
+        // A selected-key JSON object avoids newline/tag injection and signed media URLs.
+        "after_move:MALICE_TRACK=%(.{filepath,title,track,artist,artists,creator,uploader,album,duration,id,thumbnail})j".into(),
         "--".into(),
         url.to_string(),
     ];
@@ -119,8 +116,8 @@ pub fn resolve_audio(bin: &Path, raw_url: &str, cache_dir: &Path) -> Result<Reso
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let (path, title, duration, video_id) = parse_print_output(&stdout)?;
-    let file = PathBuf::from(&path);
+    let mut resolved = parse_print_output(&stdout)?;
+    let file = PathBuf::from(&resolved.path);
     let canonical_file = file.canonicalize().map_err(|e| format!("resolved file missing: {e}"))?;
     let canonical_cache = cache_dir.canonicalize().map_err(|e| format!("cache dir: {e}"))?;
     if !canonical_file.starts_with(&canonical_cache) {
@@ -135,45 +132,64 @@ pub fn resolve_audio(bin: &Path, raw_url: &str, cache_dir: &Path) -> Result<Reso
         return Err(format!("unexpected media container: {ext}"));
     }
 
+    resolved.path = canonical_file.to_string_lossy().into_owned();
+    Ok(resolved)
+}
+
+/// One JSON line, independent of object key order or surrounding diagnostic output.
+fn parse_print_output(stdout: &str) -> Result<ResolvedTrack, String> {
+    let mut records = stdout.lines().filter_map(|line| line.strip_prefix("MALICE_TRACK="));
+    let json = records.next().ok_or("yt-dlp did not report track metadata")?;
+    if json.len() > 64 * 1024 || records.next().is_some() {
+        return Err("yt-dlp reported oversized or multiple track records".into());
+    }
+    let metadata: serde_json::Value = serde_json::from_str(json)
+        .map_err(|_| "yt-dlp reported invalid track JSON")?;
+    let path = text(&metadata, "filepath").ok_or("yt-dlp reported no output file")?;
+    let artist = text(&metadata, "artist")
+        .or_else(|| {
+            let artists: Vec<String> = metadata.get("artists")?.as_array()?.iter()
+                .filter_map(clean_text).collect();
+            if artists.is_empty() { None } else { Some(artists.join(", ")) }
+        })
+        .or_else(|| text(&metadata, "creator"))
+        .or_else(|| text(&metadata, "uploader"));
     Ok(ResolvedTrack {
-        path: canonical_file.to_string_lossy().into_owned(),
-        title,
-        duration,
-        video_id,
+        path,
+        title: text(&metadata, "track").or_else(|| text(&metadata, "title"))
+            .unwrap_or_else(|| "Unknown title".into()),
+        duration: metadata.get("duration").and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0),
+        video_id: text(&metadata, "id").ok_or("yt-dlp reported no video id")?,
+        artist,
+        album: text(&metadata, "album"),
+        art_url: text(&metadata, "thumbnail").and_then(|url| safe_artwork_url(&url)),
     })
 }
 
-/// Field order from `--print` is not stable: the `after_move` stage prints last.
-/// Tagged fields make the parse order-independent.
-fn parse_print_output(stdout: &str) -> Result<(String, String, f64, String), String> {
-    let mut path = None;
-    let mut title = None;
-    let mut duration = None;
-    let mut id = None;
+fn text(value: &serde_json::Value, key: &str) -> Option<String> {
+    value.get(key).and_then(clean_text)
+}
 
-    for line in stdout.lines() {
-        let line = line.trim();
-        if let Some(v) = line.strip_prefix("MALICE_PATH=") {
-            path = Some(v.to_string());
-        } else if let Some(v) = line.strip_prefix("MALICE_TITLE=") {
-            title = Some(v.to_string());
-        } else if let Some(v) = line.strip_prefix("MALICE_DURATION=") {
-            duration = Some(v.parse::<f64>().unwrap_or(0.0));
-        } else if let Some(v) = line.strip_prefix("MALICE_ID=") {
-            id = Some(v.to_string());
-        }
-    }
+fn clean_text(value: &serde_json::Value) -> Option<String> {
+    let value = value.as_str()?.trim();
+    if value.is_empty() || value == "NA" { None } else { Some(value.to_string()) }
+}
 
-    let path = path.ok_or("yt-dlp did not report a file path")?;
-    if path.is_empty() || path == "NA" {
-        return Err("yt-dlp reported no output file".into());
+/// Remote image access is intentionally narrower than arbitrary HTTPS.
+fn safe_artwork_url(raw: &str) -> Option<String> {
+    if raw.len() > 4096 || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
     }
-    Ok((
-        path,
-        title.unwrap_or_else(|| "unknown title".into()),
-        duration.unwrap_or(0.0),
-        id.unwrap_or_default(),
-    ))
+    let url = Url::parse(raw).ok()?;
+    let allowed = ["i.ytimg.com", "img.youtube.com", "lh3.googleusercontent.com"];
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
+        || !matches!(url.port(), None | Some(443))
+        || !allowed.contains(&url.host_str()?)
+    {
+        return None;
+    }
+    Some(url.to_string())
 }
 
 pub fn is_supported_audio(path: &Path) -> bool {
@@ -217,24 +233,77 @@ mod tests {
     /// Real yt-dlp output: the after_move stage prints last, not first.
     #[test]
     fn print_output_is_parsed_regardless_of_field_order() {
-        let stdout = "\
-MALICE_TITLE=Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)
-MALICE_DURATION=213
-MALICE_ID=dQw4w9WgXcQ
-MALICE_PATH=/tmp/malice-cache/dQw4w9WgXcQ.m4a
-";
-        let (path, title, duration, id) = parse_print_output(stdout).unwrap();
-        assert_eq!(path, "/tmp/malice-cache/dQw4w9WgXcQ.m4a");
-        assert!(title.starts_with("Rick Astley"));
-        assert_eq!(duration, 213.0);
-        assert_eq!(id, "dQw4w9WgXcQ");
+        let stdout = "download complete\nMALICE_TRACK={\"title\":\"Rick Astley - Never Gonna Give You Up\",\"duration\":213,\"id\":\"dQw4w9WgXcQ\",\"filepath\":\"/tmp/malice-cache/dQw4w9WgXcQ.m4a\"}\n";
+        let track = parse_print_output(stdout).unwrap();
+        assert_eq!(track.path, "/tmp/malice-cache/dQw4w9WgXcQ.m4a");
+        assert!(track.title.starts_with("Rick Astley"));
+        assert_eq!(track.duration, 213.0);
+        assert_eq!(track.video_id, "dQw4w9WgXcQ");
+        assert!(track.album.is_none());
     }
 
     #[test]
     fn missing_path_is_an_error_not_a_guess() {
         let stdout = "MALICE_TITLE=x\nMALICE_DURATION=1\nMALICE_ID=abc\n";
         assert!(parse_print_output(stdout).is_err());
-        let failed_move = "MALICE_PATH=NA\nMALICE_TITLE=x\n";
+        let failed_move = "MALICE_TRACK={\"filepath\":\"NA\",\"id\":\"abc\"}\n";
         assert!(parse_print_output(failed_move).is_err());
+    }
+
+    fn parsed(fields: serde_json::Value) -> ResolvedTrack {
+        let mut base = serde_json::json!({"filepath": "/cache/a.m4a", "id": "abc"});
+        base.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        parse_print_output(&format!("MALICE_TRACK={base}\n")).unwrap()
+    }
+
+    #[test]
+    fn music_fields_win_and_album_and_thumbnail_are_retained() {
+        let track = parsed(serde_json::json!({
+            "track": "What You Know", "title": "Video title", "artist": "Two Door Cinema Club",
+            "artists": ["Other"], "uploader": "Channel", "album": "Tourist History",
+            "thumbnail": "https://i.ytimg.com/vi/abc/hqdefault.jpg"
+        }));
+        assert_eq!(track.title, "What You Know");
+        assert_eq!(track.artist.as_deref(), Some("Two Door Cinema Club"));
+        assert_eq!(track.album.as_deref(), Some("Tourist History"));
+        assert_eq!(track.art_url.as_deref(), Some("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
+    }
+
+    #[test]
+    fn artist_fallbacks_and_missing_values_are_honest() {
+        assert_eq!(parsed(serde_json::json!({"artists": [" A ", "B", null, "NA"]})).artist.as_deref(), Some("A, B"));
+        assert_eq!(parsed(serde_json::json!({"artist": "NA", "creator": "Creator", "uploader": "Channel"})).artist.as_deref(), Some("Creator"));
+        assert_eq!(parsed(serde_json::json!({"uploader": "Channel"})).artist.as_deref(), Some("Channel"));
+        let missing = parsed(serde_json::json!({"album": " ", "artist": null}));
+        assert!(missing.album.is_none() && missing.artist.is_none() && missing.art_url.is_none());
+    }
+
+    #[test]
+    fn json_escapes_untrusted_titles_and_windows_paths() {
+        let title = "Song\nMALICE_PATH=/outside\n\"quoted\" 🎵";
+        let track = parsed(serde_json::json!({"title": title, "filepath": "C:\\cache\\a.m4a"}));
+        assert_eq!(track.title, title);
+        assert_eq!(track.path, "C:\\cache\\a.m4a");
+    }
+
+    #[test]
+    fn invalid_oversized_or_multiple_metadata_records_are_rejected() {
+        assert!(parse_print_output("MALICE_TRACK=not json").is_err());
+        assert!(parse_print_output(&format!("MALICE_TRACK={}", "x".repeat(65537))).is_err());
+        assert!(parse_print_output("MALICE_TRACK={}\nMALICE_TRACK={}").is_err());
+        assert!(parse_print_output("MALICE_TRACK={\"filepath\":\"/cache/a.m4a\"}").is_err());
+    }
+
+    #[test]
+    fn artwork_is_limited_to_safe_youtube_image_hosts() {
+        for host in ["i.ytimg.com", "img.youtube.com", "lh3.googleusercontent.com"] {
+            assert!(safe_artwork_url(&format!("https://{host}/cover.jpg")).is_some());
+        }
+        for url in ["http://i.ytimg.com/a", "https://i.ytimg.com.evil.test/a",
+            "https://user:pw@i.ytimg.com/a", "https://i.ytimg.com:8443/a",
+            "https://127.0.0.1/a", "file:///tmp/a", "javascript:alert(1)",
+            "https://i.ytimg.com/a b"] {
+            assert!(safe_artwork_url(url).is_none(), "{url}");
+        }
     }
 }

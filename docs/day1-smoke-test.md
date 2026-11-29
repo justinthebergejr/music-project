@@ -42,7 +42,7 @@ Do not tick either platform from an automated test or browser-only preview.
 | Build/install on a clean machine; first launch installs verified yt-dlp | Pending | Pending |
 | At 1280×860 and 900×640: rail, dashboard, right player usable without horizontal clipping | Pending | Pending |
 | Keyboard reaches all controls; visible focus; rail links and skip link work | Pending | Pending |
-| Resolve a YouTube URL; hear audio; analyser > 0.005 and bars move | Pending | Pending |
+| Resolve a YouTube URL; hear audio; analyser > 0.005 and bars move | Partial: user reports baseline working; screenshot shows playing and peak 0.180. Full check not recorded. | Pending |
 | Open local file; hear audio through same graph (baseline fallback check) | Pending | Pending |
 | EQ changes audible; volume and pause/resume work | Pending | Pending |
 | 3:11 metadata track remains 3:11; seek to 80% under 500 ms | Pending | Pending |

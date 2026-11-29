@@ -357,3 +357,19 @@ so a successful test command silently skipped the new `.test.tsx` file.
 
 **Fix:** include both extensions and verify that five files run, including the UI tests.
 These rendering tests do not claim browser interactions or native playback coverage.
+
+## 17. Extending raw tagged output would make metadata ambiguous
+
+**Context:** adding artist, album, and artwork to the resolver.
+
+**Review finding:** the earlier parser printed raw strings between newline-delimited
+tags. Adding more untrusted fields this way leaves newline/tag-shaped content ambiguous.
+Filesystem containment would still apply, but field parsing should not depend on text
+never containing a delimiter.
+
+**Fix:** print one selected-key JSON record at `after_move`; JSON-escape all strings,
+reject oversized/multiple records, and keep cache containment unchanged. This also
+avoids emitting the full yt-dlp infodict with its signed media URLs.
+
+**Regression tests:** escaped newlines/quotes/Windows paths, malformed and oversized
+records, required path/id, and key-order-independent parsing in `sidecar::tests`.
