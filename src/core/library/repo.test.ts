@@ -56,6 +56,14 @@ function libraryWith(track: Track): Library {
 }
 
 describe('library repo', () => {
+  it('retains album and artwork through the existing storage schema', async () => {
+    const io = new MemoryIO();
+    const track = { ...TRACK, album: 'Whenever You Need Somebody',
+      artUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' };
+    await saveLibrary(libraryWith(track), io);
+    expect((await loadLibrary(io)).tracks[0]).toEqual(track);
+  });
+
   it('round-trips tracks, playlists and settings', async () => {
     const io = new MemoryIO();
     const library = libraryWith(TRACK);

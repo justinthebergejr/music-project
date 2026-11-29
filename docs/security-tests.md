@@ -11,7 +11,7 @@ steps recorded · **todo** = not done yet.
 | S4 | No `innerHTML` for lyric text; TTML tag whitelist | todo | planned with the lyrics module |
 | S5 | Parser DoS caps (size, line count, word count), linear-time parse | todo | planned with the lyrics module |
 | S6 | No API keys in the client | todo | gitleaks in CI |
-| S7 | Network egress allowlist, no generic `fetch_url` command exposed | partial | only GitHub (bootstrap) and yt-dlp (resolver) exist so far |
+| S7 | Network egress allowlist, no generic `fetch_url` command exposed | partial | GitHub bootstrap, yt-dlp resolver, fixed YouTube Music cover metadata endpoint (no redirects), and exact-host HTTPS image allowlist; image referrer suppressed |
 | S8 | Rate limiting and caching for third-party APIs | todo | planned with lyrics providers |
 | S9 | Supply chain: checksums for downloaded binaries | tested (binaries) / todo (Actions pinning) | `bootstrap::tests::checksums_are_rejected_on_mismatch` |
 | S10 | Tauri least privilege: only `dialog:allow-open` beyond core | manual | `capabilities/default.json` |
@@ -25,6 +25,8 @@ steps recorded · **todo** = not done yet.
 | **S18** | **Library writes are atomic and path-confined: temp → fsync → rename; only `library.json` directly in app data; symlinks refused** | tested | `library_fs::tests::*`; `validate_library_path` |
 | **S19** | **Cache eviction is confined to the app media cache: regular direct children only, `.part`/`.ytdl` skipped, `keepPaths` protected, evicted ids forgotten** | tested | `media_cache::tests::*`; `media_server::tests::forget_paths_makes_an_existing_url_404` |
 | **S20** | **Playback concurrency: at most one Blob/object URL in flight, a stale resolve cannot start playback, object URLs are revoked on replace and dispose** | tested | `PlayerController.test.ts` concurrent + dispose cases |
+| **S21** | **Metadata JSON escaping, record size limit, safe image URLs, and image-error fallback** | tested; native CSP manual check pending | `sidecar::tests::*`, `artwork.test.ts`, `TrackArtwork.test.tsx`; only `i.ytimg.com`, `img.youtube.com`, `lh3.googleusercontent.com`, `yt3.googleusercontent.com` added to img-src |
+| **S22** | **Music cover lookup: fixed endpoint, validated video id, returned-id match, 3-second timeout, 1 MiB cap, bounded TTL cache, no redirects/credentials** | tested (selection/id/URL boundary + explicit live lookup); native image check pending | `artwork.rs`; `artwork::tests::*` |
 
 ## How to re-run the automated part
 

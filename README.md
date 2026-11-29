@@ -10,7 +10,7 @@ tested, and hardened rather than accepted. That evidence lives in
 [`docs/llm-log.md`](docs/llm-log.md).
 
 > **Status: Priority 1 — smoke-test UI foundation.** The playback and data spine is implemented and verified at the code
-> level. Windows and macOS are equally important; Windows has not been run by hand. The UI
+> level. Windows and macOS are equally important; hands-on acceptance remains incomplete. The UI
 > in this repository is still a diagnostic harness — the product shell comes next.
 
 ## Product direction for contributors and LLMs
@@ -48,11 +48,14 @@ before implementation; see the UI brief.
       currently playing file protected, `.part` downloads untouched, evicted ids 404.
 - [x] **Import boundaries.** ESLint flat config: `core/**` cannot import React, and only
       `core/platform` may import `@tauri-apps/*`.
-- [x] **Tests.** 35 Vitest + 22 Rust (1 network test ignored).
+- [x] **YouTube metadata.** Artist shown and album retained in track data; Now Playing
+      prefers square YouTube Music cover art, then the extractor thumbnail as a fallback.
+- [x] **Tests.** 43 Vitest + 30 Rust (2 network tests ignored in the default run;
+      the cover-metadata network test also passes when run explicitly).
 - [ ] Search (URL paste only today)
 - [ ] Product UI: nav rail, playlist view, right-side Now Playing panel, album-art theming
 - [ ] Lyrics: LRCLIB line-sync, word-level TTML
-- [ ] Verified on Windows by hand
+- [ ] Complete Windows and macOS hands-on acceptance
 
 Day 1 acceptance still holds: a resolved track plays through the loopback server, a 3:11
 track reads 3:11, the analyser peak is non-zero, and exactly one `AudioContext` exists.
@@ -121,6 +124,10 @@ is still pending on **both** operating systems. See
 [`smoke-test checklist`](docs/day1-smoke-test.md).
 Windows MSI and NSIS installers build successfully; installation/launch/audio results
 are not yet claimed.
+
+Metadata follow-up: [`docs/youtube-metadata-review.md`](docs/youtube-metadata-review.md)
+records artist/album/artwork extraction, live metadata checks, tests, branch dependency,
+and the remaining native acceptance checks.
 
 ## How it works
 
@@ -198,9 +205,9 @@ Threat model: [`docs/threat-model.md`](docs/threat-model.md).
   eventually, and are never uploaded.
 - **Unsigned builds.** macOS warns on first open. The project does not recommend stripping
   quarantine flags; build from source instead.
-- **Windows runtime is unverified by hand.** Rust tests and MSI/NSIS packaging pass on
-  Windows, but installer execution, first-launch bootstrap, and audible playback still
-  need hands-on acceptance.
+- **Native acceptance is incomplete.** Windows Rust tests and MSI/NSIS packaging pass,
+  and the user reports the baseline playing successfully with a live analyser.
+  The full hands-on checklist and macOS verification remain pending.
 
 ## Project layout
 

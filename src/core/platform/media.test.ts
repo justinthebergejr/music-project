@@ -11,6 +11,34 @@ beforeEach(() => {
 });
 
 describe('media resolution cache', () => {
+  it('retains artist, album, and artwork in the Track returned by the resolver', async () => {
+    mocks.invoke.mockResolvedValue({
+      url: 'http://127.0.0.1/m/token/metadata', path: '/cache/metadata.m4a',
+      title: 'What You Know', duration: 191, video_id: 'metadata',
+      artist: 'Two Door Cinema Club', album: 'Tourist History',
+      art_url: 'https://yt3.googleusercontent.com/music-cover',
+    });
+    const track = await resolveYouTubeTrack('https://music.youtube.com/watch?v=metadata');
+    expect(track.artist).toBe('Two Door Cinema Club');
+    expect(track.album).toBe('Tourist History');
+    expect(track.artUrl).toBe('https://yt3.googleusercontent.com/music-cover');
+    await resolveTrackSource(track);
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('normalizes absent music fields and rejects unsafe artwork without breaking playback', async () => {
+    mocks.invoke.mockResolvedValue({
+      url: 'http://127.0.0.1/m/token/missing', path: '/cache/missing.m4a',
+      title: 'Video title', duration: 100, video_id: 'missing',
+      artist: 'NA', album: ' ', art_url: 'https://example.com/tracker.jpg',
+    });
+    const track = await resolveYouTubeTrack('https://youtube.com/watch?v=missing');
+    expect(track.artist).toBeNull();
+    expect(track.album).toBeNull();
+    expect(track.artUrl).toBeNull();
+    expect(await resolveTrackSource(track)).toBe('http://127.0.0.1/m/token/missing');
+  });
+
   it('resolves a YouTube track once and protects its cache path', async () => {
     mocks.invoke.mockResolvedValue({
       url: 'http://127.0.0.1/m/token/1',
