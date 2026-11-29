@@ -389,3 +389,32 @@ do not pretend a center crop is authentic cover retrieval. Bound and cache reque
 **Regression tests:** largest square over wide thumbnail; reject mismatched video ids,
 unsafe URLs, missing dimensions, and oversized images. The explicit live Rust test
 verifies the Music image service is reachable independently of yt-dlp audio resolution.
+
+## 19. Material utilities worked in Vite but failed in the test runner
+
+**Context:** actual Material 3 artwork extraction, not a hand-picked “adaptive” color.
+
+**Failure:** MCU 0.4 ships an extensionless internal import in `color_spec_2025.js`.
+The production Vite build passed, but Vitest's externalized Node import failed before
+four suites could run.
+
+**Fix:** inline only this dependency through Vitest/Vite, matching production module
+resolution. Do not patch installed package files or suppress the affected suites.
+
+**Regression evidence:** all palette, UI, and hook suites run; source-color tone and
+primary/on-primary contrast assertions exercise the real Material implementation.
+
+## 20. Paused spectrum retained a stale peak and dotted minimum-height bars
+
+**Context:** quiet desktop refactor requested by the owner.
+
+**Failure:** the renderer had no playback-state input and always drew a minimum-height
+bar for every bin, leaving a dashed-looking line. The probe's last peak remained visible
+after pause.
+
+**Fix:** pass playing state and accent at state changes, draw one continuous resting
+baseline without reading paused audio, and show a zero reading when not playing.
+Keep the actual animation loop outside React.
+
+**Regression test:** paused renderer makes one continuous `fillRect`, never samples
+the analyser, uses the supplied accent, and tears down its animation loop.

@@ -14,9 +14,10 @@ function ArtworkImage({ url, title }: { url: string | null; title: string | null
       referrerPolicy="no-referrer" onError={() => setFailed(true)} /></div>;
   }
   return (
-    <div className="artwork-fallback" role="img" aria-label="Malice placeholder artwork; album artwork not loaded">
-      <div className="artwork-sun" />
-      <span>MALICE / SOUND IN MOTION</span>
+    <div className="artwork-fallback" role="img" aria-label="Artwork unavailable">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
+        <circle cx="24" cy="24" r="17" /><circle cx="24" cy="24" r="5" /><circle cx="24" cy="24" r="1" />
+      </svg>
     </div>
   );
 }

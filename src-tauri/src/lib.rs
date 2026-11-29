@@ -39,6 +39,14 @@ struct ResolvedResponse {
     path: String,
 }
 
+/// Read only allowlisted, bounded artwork bytes for Material 3 palette sampling.
+#[tauri::command]
+async fn artwork_read(url: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        artwork::read_image(&url).map(tauri::ipc::Response::new)
+    }).await.map_err(|_| "Artwork task failed".to_string())?
+}
+
 /// Resolve a path the user just picked in a native dialog to a loopback URL.
 #[tauri::command]
 fn register_local_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
@@ -314,6 +322,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            artwork_read,
             register_local_file,
             canonicalize_local_file,
             library_read,

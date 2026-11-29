@@ -8,8 +8,29 @@ use url::Url;
 
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = 128;
+const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
 type Cache = HashMap<String, (Instant, Option<String>)>;
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+
+/// Narrow binary IPC source for palette sampling without remote canvas/CORS access.
+pub(crate) fn read_image(raw: &str) -> Result<Vec<u8>, String> {
+    let url = safe_artwork_url(raw).ok_or("Unsupported artwork URL")?;
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(3)).redirects(0).build();
+    let response = agent.get(&url).call().map_err(|_| "Artwork unavailable")?;
+    read_image_bytes(response.into_reader())
+}
+
+fn read_image_bytes(reader: impl Read) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)
+        .map_err(|_| "Artwork read failed")?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES { return Err("Artwork too large".into()); }
+    let supported = bytes.starts_with(&[0xff, 0xd8, 0xff])
+        || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"));
+    if !supported { return Err("Unsupported artwork image".into()); }
+    Ok(bytes)
+}
 
 /// Same exact-host image boundary as TypeScript and both CSPs.
 pub(crate) fn safe_artwork_url(raw: &str) -> Option<String> {
@@ -101,6 +122,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn palette_images_are_bounded_and_cannot_be_html_or_svg() {
+        assert!(read_image_bytes(&b"\x89PNG\r\n\x1a\npixels"[..]).is_ok());
+        assert!(read_image_bytes(&b"\xff\xd8\xffjpeg"[..]).is_ok());
+        assert!(read_image_bytes(&b"RIFF\x00\x00\x00\x00WEBPpixels"[..]).is_ok());
+        assert!(read_image_bytes(&b"<svg/>"[..]).is_err());
+        assert!(read_image_bytes(&b"<html/>"[..]).is_err());
+        assert!(read_image_bytes(&vec![0_u8; MAX_IMAGE_BYTES as usize + 1][..]).is_err());
+        assert!(read_image("https://127.0.0.1/art.jpg").is_err());
+    }
+
+    #[test]
     fn prefers_largest_square_cover_over_wide_video_thumbnail() {
         let metadata = json!({
             "videoDetails": { "videoId": "noiy7ajORtA", "thumbnail": {"thumbnails": [
@@ -148,5 +180,6 @@ mod tests {
         let cover = fetch_music_cover("noiy7ajORtA").expect("Music cover metadata");
         assert!(cover.starts_with("https://yt3.googleusercontent.com/")
             || cover.starts_with("https://lh3.googleusercontent.com/"));
+        assert!(!read_image(&cover).expect("bounded palette image download").is_empty());
     }
 }

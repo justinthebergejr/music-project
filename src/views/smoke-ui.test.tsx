@@ -20,14 +20,16 @@ describe('smoke-test product baseline', () => {
     expect(html).toContain('aria-label="Main navigation"');
     expect(html).toContain('href="#main-content"');
     expect(html).toContain('aria-label="Now Playing"');
-    expect(html).toContain('href="#diagnostics"');
+    expect(html).toContain('href="#equalizer"');
   });
 
   it('shows an honest empty state instead of fabricated history or account access', () => {
     const html = renderToStaticMarkup(player());
-    expect(html).toContain('Your next listen awaits');
-    expect(html).toContain('album artwork not loaded');
-    expect(html).toContain('Account connection and lyrics come later');
+    expect(html).toContain('No track');
+    expect(html).toContain('Artwork unavailable');
+    expect(html).not.toContain('Account connection');
+    expect(html).not.toContain('player-footnote');
+    expect(html).not.toContain('status-pill');
     expect(html).toMatch(/aria-label="Play"[^>]*disabled/);
     expect(html).toContain('Playback position');
   });

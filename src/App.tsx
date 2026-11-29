@@ -13,16 +13,15 @@ import { INITIAL_CHECKS, type Check, type CheckState } from './features/smoke/ch
 import { AppShell } from './views/AppShell';
 import { NowPlaying } from './views/NowPlaying';
 import { isTauri } from './core/platform/runtime';
+import { Diagnostics } from './views/Diagnostics';
+import { useArtworkPalette } from './features/theme/useArtworkPalette';
 import {
   ChecklistPanel,
   EqPanel,
   LogPanel,
   SourcePanel,
-  ToolchainBanner,
   VisualizerPanel,
 } from './views/SmokePanels';
-
-const TEST_URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 
 export default function App() {
   const { controller: player, snapshot } = usePlayer();
@@ -33,12 +32,14 @@ export default function App() {
   const evictedTrackRef = useRef<string | null>(null);
 
   const [checks, setChecks] = useState<Check[]>(INITIAL_CHECKS);
-  const [url, setUrl] = useState(TEST_URL);
+  const [url, setUrl] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [eq, setEq] = useState<number[]>(() => EQ_BANDS.map(() => 0));
   const [log, setLog] = useState<string[]>([]);
   const [env, setEnv] = useState('');
   const [volume, setVolume] = useState(1);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const palette = useArtworkPalette(snapshot.track?.artUrl ?? null);
 
   const note = useCallback((line: string) => {
     setLog((previous) => [`${new Date().toLocaleTimeString()}  ${line}`, ...previous].slice(0, 60));
@@ -52,7 +53,7 @@ export default function App() {
   useEffect(() => {
     setCheck('graph', 'pass', `${engine.ctx.state} · ${engine.ctx.sampleRate} Hz`);
     setEnv(
-      `${isTauri() ? (navigator.userAgent.includes('Mac') ? 'macOS/WKWebView' : 'Windows/WebView2') : 'Browser preview · native playback unavailable'} · dpr ${window.devicePixelRatio.toFixed(2)}`,
+      `${isTauri() ? (navigator.userAgent.includes('Mac') ? 'WKWebView' : 'WebView2') : 'Browser preview'} · ${engine.ctx.sampleRate / 1000} kHz`,
     );
 
     const canvas = canvasRef.current;
@@ -66,6 +67,14 @@ export default function App() {
       visualizerRef.current = null;
     };
   }, [engine, setCheck]);
+
+  useEffect(() => {
+    visualizerRef.current?.setAccent(palette.accent);
+  }, [palette.accent]);
+
+  useEffect(() => {
+    visualizerRef.current?.setPlaying(snapshot.state === 'playing');
+  }, [snapshot.state]);
 
   const applyToolchain = useCallback(
     (status: ToolchainStatus) => {
@@ -109,7 +118,8 @@ export default function App() {
   const resolveYouTube = useCallback(async () => {
     const target = url.trim();
     if (!target) return;
-    setBusy('resolving with yt-dlp…');
+    setBusy('Resolving…');
+    setSourceError(null);
     setCheck('resolve', 'todo');
     setCheck('yt', 'todo');
 
@@ -133,6 +143,7 @@ export default function App() {
         setCheck('yt', state === 'playing' ? 'pass' : 'todo', state === 'playing' ? undefined : `playback ${state}`);
       }
     } catch (error) {
+      setSourceError('Resolution failed');
       setCheck('resolve', 'fail', String(error));
       note(`resolve failed: ${String(error)}`);
     } finally {
@@ -141,7 +152,8 @@ export default function App() {
   }, [engine, note, player, setCheck, url]);
 
   const openLocal = useCallback(async () => {
-    setBusy('opening file…');
+    setBusy('Opening…');
+    setSourceError(null);
     try {
       const resumed = engine.resume();
       resumed.catch(() => undefined);
@@ -164,6 +176,7 @@ export default function App() {
         note(`serving local file: ${track.title}`);
       }
     } catch (error) {
+      setSourceError('File unavailable');
       setCheck('local', 'fail', String(error));
       note(`local file failed: ${String(error)}`);
     } finally {
@@ -213,55 +226,36 @@ export default function App() {
   );
 
   return (
-    <AppShell player={
+    <AppShell palette={palette} toolbar={
+      <SourcePanel url={url} onUrlChange={setUrl} onResolve={resolveYouTube} onOpenLocal={openLocal}
+        busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={isTauri()} />
+    } status={
+      <Diagnostics environment={env} toolchain={toolchain} activity={busy ?? sourceError}
+        onRecheck={recheck} nativeAvailable={isTauri()}>
+        <div className="test-actions">
+          <button onClick={() => void seekTest().catch((error) => {
+            setCheck('seek', 'fail', String(error));
+            note(`seek failed: ${String(error)}`);
+          })} disabled={!snapshot.track || snapshot.state === 'loading'}>Seek 80%</button>
+          <button onClick={() => player.seek(0)} disabled={!snapshot.track || snapshot.state === 'loading'}>Restart</button>
+        </div>
+        <div className="diagnostic-panels">
+          <ChecklistPanel checks={checks} />
+          <LogPanel log={log} />
+        </div>
+      </Diagnostics>
+    } player={
       <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
         onSeek={(seconds) => player.seek(seconds)}
         onVolume={(value) => { player.setVolume(value); setVolume(value); }}
         onPrevious={() => void player.previous()} onNext={() => void player.next()}
         onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)} />
     }>
-      <header className="dashboard-header">
-        <div className="eyebrow">Malice / foundation</div>
-        <div className="dashboard-title"><h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}.</h1><span className="tag">Smoke test</span></div>
-        <p className="intro">A little sound. A solid foundation.</p>
-        <div className="env">
-          {env}
-          {toolchain?.phase === 'ready' && toolchain.version ? ` · yt-dlp ${toolchain.version}` : ''}
-        </div>
-      </header>
-
-      {isTauri() ? <ToolchainBanner status={toolchain} onRetry={recheck} /> :
-        <p className="preview-notice">Layout preview only. Run <code>npm run tauri dev</code> for native playback; use a built bundle for smoke-test acceptance.</p>}
-
-      <section id="source" className="source-section" aria-label="Playback source">
-          <SourcePanel
-            url={url}
-            onUrlChange={setUrl}
-            onResolve={resolveYouTube}
-            onOpenLocal={openLocal}
-            onRecheck={recheck}
-            busy={busy}
-            toolchainReady={toolchain?.phase === 'ready'}
-            nativeAvailable={isTauri()}
-          />
-      </section>
-      <div className="section-heading"><div><span className="eyebrow">Live audio</span><h2>Make some waves.</h2></div><span className="status-pill">One audio graph</span></div>
+      <h1 className="sr-only">Playback</h1>
       <div className="audio-panels">
-          <VisualizerPanel canvasRef={canvasRef} peak={peak} />
+          <VisualizerPanel canvasRef={canvasRef} peak={snapshot.state === 'playing' ? peak : 0} />
           <EqPanel gains={eq} onChange={updateBand} />
       </div>
-      <section id="diagnostics" aria-labelledby="diagnostics-title">
-        <div className="section-heading"><div><span className="eyebrow">Priority 1 / Windows + macOS</span><h2 id="diagnostics-title">Foundation checks</h2></div></div>
-        <p className="intro">Run these before building the next feature. Green signals are not a substitute for hearing the built app on both platforms.</p>
-        <div className="row test-actions">
-          <button onClick={() => void seekTest()} disabled={!snapshot.track || snapshot.state === 'loading'}>Seek → 80%</button>
-          <button onClick={() => player.seek(0)} disabled={!snapshot.track || snapshot.state === 'loading'}>Restart track</button>
-        </div>
-        <div className="diagnostic-panels">
-          <ChecklistPanel checks={checks} />
-          <LogPanel log={log} />
-        </div>
-      </section>
     </AppShell>
   );
 }

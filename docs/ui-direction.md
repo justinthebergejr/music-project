@@ -4,6 +4,11 @@ This is the product UI brief for contributors and LLM coding agents. Follow it w
 replacing the diagnostic harness. It describes intended behavior, not features already
 implemented. Read `docs/architecture.md` before changing playback or native boundaries.
 
+**Current visual authority:** [`design-system.md`](design-system.md). The owner has
+replaced the original mockup's coral/hero-card styling with quiet smoked-glass desktop
+chrome and Material 3 album-adaptive accents. Preserve the composition, not the old
+palette, oversized rounding, greeting, or narration. Design remains in progress.
+
 ## Platform priority
 
 **Windows and macOS are equal-priority targets.** Neither is a secondary port.
@@ -40,7 +45,7 @@ authorize a separate Malice account service or general cloud sync.
 
 The user supplied a dashboard mockup in the project discussion: a dark music player
 with a narrow left rail, a broad home dashboard, and a persistent right-hand player.
-That mockup is the design reference, not the existing diagnostic screen.
+That mockup establishes composition; the newer design system defines its visual treatment.
 
 The image is not currently stored in the repository. This written brief is the
 repository reference until the original image is added and linked here. Do not
@@ -57,9 +62,9 @@ claim that an image asset has been saved or substitute an invented screenshot.
 
 ### Main dashboard
 
-- Prominent search field; reference placeholder: "What are you in the mood for?"
-- Large time-of-day greeting. The mockup's "Justin" is example text, not a hard-coded user.
-  Use a neutral greeting unless a local display-name preference is explicitly added.
+- Compact source toolbar: "Paste YouTube URL…", inline Resolve, and Open file icon.
+  Text search is future scope; do not label the current URL resolver as search.
+- No conversational greeting, hero tagline, or development-status badge.
 - Source filters: **All**, **YT Music**, and **Local**.
 - Continue Listening card with artwork, playlist/track context, progress, and play action.
 - Playlist/mix card row, labeled "Mixes for you" in the reference.
@@ -81,17 +86,17 @@ playback controls; decide its behavior deliberately rather than silently omittin
 
 ## Visual language
 
-- Near-black page background and charcoal cards/panels.
+- Obsidian `#0F0F12` background, `#16161A` elevated surfaces, white/7% hairline borders.
 - White primary text with muted secondary text.
-- Coral/orange primary accent; purple, teal, and pink supporting colors.
-- Large rounded cards, generous spacing, bold headings, and artwork-led composition.
-- Large rounded artwork in the Now Playing panel.
-- Artwork-based theming is planned; retain a readable fallback palette without artwork.
+- Primary accents come from actual artwork via Material 3 Tonal Spot; silver/ice fallback.
+- Restrained spacing, native system typography, one small functional label per module.
+- Square artwork with crisp 8px corners in Now Playing; no playback-state badge or footer notes.
+- Runtime/toolchain status stays at the bottom edge; testing tools live in Diagnostics.
+- Paused/silent visualizer uses a dim continuous baseline, not dotted minimum-height bars.
 - YouTube URL resolution now prefers square YouTube Music cover art and supplies artist when available;
   album is retained in track data for future features, without a displayed album label.
   Video thumbnails remain a fallback if the best-effort Music cover lookup fails.
-  Use a square frame for actual artwork. This is not artwork-based
-  theming or local-file tag extraction.
+  Use a square frame for actual artwork. Local-file tag extraction remains deferred.
 - Preserve contrast, keyboard navigation, visible focus, and usable resizing on both
   platforms. Do not copy the reference's clipped bottom content as fixed behavior.
 

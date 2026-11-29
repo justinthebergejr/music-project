@@ -4,6 +4,17 @@ Purpose: prove the four things that can kill the project **before** any feature 
 and prove them from a **built bundle**, not `tauri dev`. In dev, the frontend is served
 over HTTP; in a bundle it is not. Several media bugs only exist in the second case.
 
+## Current control locations — quiet desktop refinement
+
+The source input, **Resolve**, and **Open file** icon are in the top toolbar. Transport
+and volume remain on the right. Open **Diagnostics** at the bottom edge for the
+Audio Engine checklist, logs, **Recheck toolchain**, **Seek 80%**, and **Restart**.
+The visualizer's sole header reading is the analyser peak; paused state displays zero.
+Historical instructions below describe earlier labels/layouts; their acceptance
+requirements still apply. See `quiet-desktop-review.md` for the current phase's
+palette, resize, and keyboard checklist. Neither platform's native results are implied
+by the new layout or automated tests.
+
 ## Priority 1 — incremental UI baseline
 
 Branch: `phase/priority-1-smoke-baseline`. **Status: implementation ready for review;
