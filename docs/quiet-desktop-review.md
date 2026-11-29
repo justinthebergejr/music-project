@@ -50,8 +50,9 @@ defaults live in `core/theme/tokens.ts`.
   build/tests pass; its native visual review is pending.
 - Node 25.7.0 still produces Vitest's supported-engine warning; use supported Node
   22.12+ (22.x) or 24.x for reproducibility.
-- Windows release executable and both MSI/NSIS installers built successfully for the
-  initial refactor; the warm-palette/greeting revision is being rebuilt.
+- Windows release executable and both MSI/NSIS installers build successfully with
+  the restored warm palette and greeting. An initial rebuild was blocked by the
+  running release executable; closing Malice and rerunning the build resolved it.
   Executable: `src-tauri/target/release/malice.exe`.
   Installer: `src-tauri/target/release/bundle/nsis/Malice_0.1.0_x64-setup.exe`.
 
