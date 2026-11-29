@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ensureToolchain, onToolchainStatus, type ToolchainStatus } from '../../core/platform/toolchain';
+import { isTauri } from '../../core/platform/runtime';
 
 /**
  * Launch-time toolchain bootstrap.
@@ -23,6 +24,7 @@ export function useToolchainStatus(
   );
 
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | null = null;
     let cancelled = false;
 
@@ -32,10 +34,13 @@ export function useToolchainStatus(
 
     void (async () => {
       try {
-        unlisten = await onToolchainStatus(handle);
+        const stop = await onToolchainStatus(handle);
+        if (cancelled) { stop(); return; }
+        unlisten = stop;
       } catch (error) {
         onNote(`toolchain events unavailable: ${String(error)}`);
       }
+      if (cancelled) return;
       try {
         handle(await ensureToolchain(false));
       } catch (error) {
@@ -57,7 +62,10 @@ export function useToolchainStatus(
   }, [apply, onNote]);
 
   const recheck = useCallback(() => {
-    void ensureToolchain(true).then(apply);
+    if (!isTauri()) return;
+    void ensureToolchain(true).then(apply).catch((error) => {
+      apply({ phase: 'error', version: null, path: null, detail: String(error), received: 0, total: 0 });
+    });
   }, [apply]);
 
   return { status, recheck };

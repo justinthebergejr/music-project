@@ -4,6 +4,63 @@ Purpose: prove the four things that can kill the project **before** any feature 
 and prove them from a **built bundle**, not `tauri dev`. In dev, the frontend is served
 over HTTP; in a bundle it is not. Several media bugs only exist in the second case.
 
+## Priority 1 — incremental UI baseline
+
+Branch: `phase/priority-1-smoke-baseline`. **Status: implementation ready for review;
+native acceptance is still pending on both platforms.** Neither OS is secondary.
+
+The smoke test is now the first version of the product frame: left navigation rail,
+dark central dashboard, and persistent right-hand Now Playing panel. Resolve a URL
+under **Start listening**, use the right panel for transport/volume, and use the
+**Foundation checks** section for **Seek → 80%**, restart, checklist, and logs.
+The rail links jump to source and diagnostics. At compact browser widths the player
+stacks below the main content; at supported desktop widths it stays on the right.
+Artwork is an explicitly labeled placeholder, not album metadata. No history,
+statistics, account connection, or library persistence is claimed.
+
+### Automated evidence for this phase
+
+- `npm ci`: completed; zero vulnerabilities reported. The machine uses Node 25.7.0,
+  which is outside Vitest 5's declared supported engines; prefer Node 22.12+ (22.x)
+  or 24.x. CI uses Node 22.
+- Frontend build/lint/tests: see `priority-1-review.md` for current results.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **22 passed, 1 ignored** on Windows
+  after setting process-local `RC` to an installed SDK compiler. The initial default
+  environment failed to discover `RC.EXE`; no system-wide configuration was changed.
+- Browser layout preview is available with `npm run dev`; native actions are disabled
+  outside Tauri. This is not equivalent to a built-bundle or audio test.
+- Windows `npm run tauri build` with the same `RC` override produced both MSI and
+  NSIS installers. Installing, launching, and listening remain pending.
+
+### Hands-on acceptance — run on each OS
+
+Record OS/version, commit, installed build, tester, and actual result for each check.
+Do not tick either platform from an automated test or browser-only preview.
+
+| Check | Windows x64 | macOS arm64 |
+|---|---|---|
+| Build/install on a clean machine; first launch installs verified yt-dlp | Pending | Pending |
+| At 1280×860 and 900×640: rail, dashboard, right player usable without horizontal clipping | Pending | Pending |
+| Keyboard reaches all controls; visible focus; rail links and skip link work | Pending | Pending |
+| Resolve a YouTube URL; hear audio; analyser > 0.005 and bars move | Pending | Pending |
+| Open local file; hear audio through same graph (baseline fallback check) | Pending | Pending |
+| EQ changes audible; volume and pause/resume work | Pending | Pending |
+| 3:11 metadata track remains 3:11; seek to 80% under 500 ms | Pending | Pending |
+| Switch tracks 3×; one AudioContext and one MediaElementSource | Pending | Pending |
+| Rapidly switch tracks; pause during loading; no unexpected late playback | Pending | Pending |
+| Unavailable URL fails clearly; resolving another URL recovers | Pending | Pending |
+| End with repeat off stops; repeat one replays; navigation controls behave | Pending | Pending |
+| Production CSP permits app/loopback media without unexpected console errors | Pending | Pending |
+
+For Windows's `RC.EXE` error, install/repair the Windows SDK through Visual Studio's
+Desktop development with C++ workload and use a developer terminal with SDK tools
+available. Then rerun Rust tests and `npm run tauri build`.
+If the SDK is already installed, set `$env:RC` to its actual `rc.exe` path for that
+PowerShell session. This machine's successful test run used
+`C:\Program Files (x86)\Windows Kits\8.1\bin\x64\rc.exe`; do not hard-code that path in CI.
+
+See `contributing.md` for the branch/PR acceptance gate.
+
 ## What the app in this commit proves
 
 | # | Check | How it is proved | macOS (arm64) | Windows (x64) |

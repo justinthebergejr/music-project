@@ -114,6 +114,102 @@ afterEach(() => {
 });
 
 describe('PlayerController', () => {
+  it('reuses one element and one engine attachment across three track switches', async () => {
+    const engine = fakeEngine();
+    const controller = new PlayerController({
+      engine: engineArg(engine), resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const element = audio();
+    for (const id of ['yt:a', 'yt:b', 'yt:c']) await controller.playTrack(makeTrack(id));
+    expect(audio()).toBe(element);
+    expect(engine.attach).toHaveBeenCalledTimes(1);
+    expect(audio().playCalls).toBe(3);
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not resume if paused again while waiting for the audio context', async () => {
+    const engine = fakeEngine();
+    const controller = new PlayerController({
+      engine: engineArg(engine), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    await controller.playTrack(makeTrack('yt:a'));
+    controller.pause();
+    const pending = deferred<void>();
+    engine.resume.mockImplementationOnce(() => pending.promise);
+    const resume = controller.play();
+    controller.pause();
+    pending.resolve();
+    await resume;
+    expect(audio().playCalls).toBe(1);
+    expect(controller.getSnapshot().state).toBe('paused');
+  });
+
+  it('cancels a loading track when paused and resolves it again on resume', async () => {
+    const pending = deferred<string>();
+    const resolver = vi.fn().mockImplementationOnce(() => pending.promise)
+      .mockResolvedValue('http://127.0.0.1/m/new');
+    const controller = new PlayerController({ engine: engineArg(fakeEngine()), resolveSource: resolver });
+    const playback = controller.playTrack(makeTrack('yt:a'));
+    controller.pause();
+    expect(controller.getSnapshot().state).toBe('paused');
+    pending.resolve('http://127.0.0.1/m/old');
+    await playback;
+    expect(audio().playCalls).toBe(0);
+    expect(controller.getSnapshot().state).toBe('paused');
+    await controller.play();
+    expect(resolver).toHaveBeenCalledTimes(2);
+    expect(audio().playCalls).toBe(1);
+  });
+
+  it('stops at the end of the queue without silently repeating', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    await controller.playTrack(makeTrack('yt:a'));
+    audio().dispatchEvent(new Event('ended'));
+    expect(controller.getSnapshot().state).toBe('ended');
+    expect(audio().playCalls).toBe(1);
+    await controller.next();
+    expect(audio().playCalls).toBe(1);
+    expect(audio().paused).toBe(true);
+  });
+
+  it('wraps the queue only with repeat-all enabled', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    const first = makeTrack('yt:a');
+    const second = makeTrack('yt:b');
+    await controller.playTrack(second, [first, second]);
+    controller.setRepeat('all');
+    await controller.next();
+    expect(controller.getSnapshot().track?.id).toBe(first.id);
+    expect(controller.getSnapshot().state).toBe('playing');
+  });
+
+  it('keeps the old source paused if a replacement resolve fails', async () => {
+    const resolver = vi.fn().mockResolvedValueOnce('http://127.0.0.1/m/a')
+      .mockRejectedValueOnce(new Error('unavailable'));
+    const controller = new PlayerController({ engine: engineArg(fakeEngine()), resolveSource: resolver });
+    await controller.playTrack(makeTrack('yt:a'));
+    await controller.playTrack(makeTrack('yt:b'));
+    expect(audio().paused).toBe(true);
+    expect(audio().playCalls).toBe(1);
+    expect(controller.getSnapshot().error?.code).toBe('resolve');
+  });
+
+  it('revokes a prepared audio blob when the context cannot resume', async () => {
+    const engine = fakeEngine();
+    engine.resume.mockRejectedValue(new Error('context blocked'));
+    const controller = new PlayerController({
+      engine: engineArg(engine), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    await controller.playTrack(makeTrack('yt:a'));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-1');
+    expect(audio().playCalls).toBe(0);
+    expect(controller.getSnapshot().state).toBe('error');
+  });
+
   it('creates the element once and moves idle -> loading -> playing', async () => {
     const engine = fakeEngine();
     const resolver = deferred<string>();

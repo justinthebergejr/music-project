@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'phase/**']
   pull_request:
   workflow_dispatch:
 
@@ -38,6 +38,12 @@ jobs:
 
       - name: Rust tests (parsers, URL validation, media server)
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Frontend lint
+        run: npm run lint
+
+      - name: Frontend tests
+        run: npm test
 
       - name: Build bundle
         run: npm run tauri build

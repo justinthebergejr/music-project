@@ -55,6 +55,7 @@ export class PlayerController {
   private objectUrl: string | null = null;
   private preparation: AbortController | null = null;
   private lastLoggedElementDuration = 0;
+  private sourceReady = false;
 
   constructor(options: PlayerControllerOptions) {
     this.engine = options.engine;
@@ -100,6 +101,7 @@ export class PlayerController {
 
     this.replaceQueue(track, queue);
     this.current = track;
+    this.sourceReady = false;
     this.state = 'loading';
     this.position = 0;
     this.duration = track.durationSec > 0 ? track.durationSec : 0;
@@ -137,6 +139,7 @@ export class PlayerController {
         if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
         return this.reportAborted(token);
       }
+      if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
       this.fail('unknown', `audio context could not start: ${describe(error)}`);
       return;
     }
@@ -146,6 +149,7 @@ export class PlayerController {
     }
 
     this.attachSource(prepared.src, prepared.objectUrl);
+    this.sourceReady = true;
     try {
       await this.element.play();
     } catch (error) {
@@ -156,24 +160,36 @@ export class PlayerController {
 
   async play(): Promise<void> {
     if (this.disposed || !this.current || this.state === 'loading') return;
+    if (!this.sourceReady) {
+      await this.playTrack(this.current, this.queue);
+      return;
+    }
+    const token = ++this.token;
     try {
       await this.engine.resume();
+      if (!this.isCurrent(token)) return;
       if (this.state === 'ended' || this.element.ended) {
         this.element.currentTime = 0;
         this.position = 0;
       }
       await this.element.play();
     } catch (error) {
+      if (!this.isCurrent(token)) return;
       this.fail(isAbortError(error) ? 'aborted' : 'unknown', describe(error));
     }
   }
 
   pause(): void {
     if (this.disposed || !this.current) return;
+    const loading = this.state === 'loading';
+    this.token += 1;
+    if (loading) {
+      this.abortPreparation();
+    }
     this.element.pause();
-    if (this.state === 'playing' || this.state === 'loading') {
+    if (this.state === 'playing' || loading) {
       this.state = 'paused';
-      this.position = this.element.currentTime;
+      this.position = loading ? 0 : this.element.currentTime;
       this.emit();
     }
   }
@@ -182,6 +198,7 @@ export class PlayerController {
     if (this.disposed || this.queue.length === 0) return;
     const nextIndex = this.pickNextIndex();
     if (nextIndex === null) {
+      this.pause();
       this.state = 'ended';
       this.emit();
       return;
@@ -302,14 +319,14 @@ export class PlayerController {
 
   private readonly onPause = (): void => {
     if (this.disposed) return;
-    if (this.state === 'ended' || this.state === 'idle') return;
+    if (this.state === 'ended' || this.state === 'idle' || this.state === 'loading') return;
     this.state = 'paused';
     this.position = this.element.currentTime;
     this.emit();
   };
 
   private readonly onTimeUpdate = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady) return;
     this.position = this.element.currentTime;
     if (this.duration === 0) this.refreshDuration();
     this.emit();
@@ -419,7 +436,7 @@ export class PlayerController {
   }
 
   private pickNextIndex(): number | null {
-    if (this.queue.length === 1) return 0;
+    if (this.queue.length === 1) return this.repeatMode === 'all' ? 0 : null;
     if (this.shuffleOn) return randomOtherIndex(this.index, this.queue.length);
 
     const candidate = this.index + 1;
