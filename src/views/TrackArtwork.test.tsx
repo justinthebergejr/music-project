@@ -22,7 +22,7 @@ afterEach(async () => {
 
 describe('artwork loading', () => {
   it('falls back on image error and retries when a different cover is selected', async () => {
-    await act(async () => root.render(<TrackArtwork title="First" url="https://i.ytimg.com/vi/first/hqdefault.jpg" />));
+    await act(async () => root.render(<TrackArtwork title="First" url="https://yt3.googleusercontent.com/first-cover" />));
     const image = container.querySelector('img');
     expect(image?.alt).toBe('Artwork for First');
     await act(async () => { image?.dispatchEvent(new Event('error')); });

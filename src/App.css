@@ -621,7 +621,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 .artwork-sun { width: 61%; aspect-ratio: 1; background: #ffdf95; border: 16px solid #ffc077; border-radius: 50%; box-shadow: 0 0 0 14px #f68b59; }
 .artwork-fallback > span { position: absolute; bottom: 17px; font-size: 8px; letter-spacing: .18em; color: #f9dce7; }
-.track-artwork { display: grid; place-items: center; aspect-ratio: 1 / 1.12; border-radius: 25px; overflow: hidden; background: #222126; }
+.track-artwork { display: grid; place-items: center; aspect-ratio: 1; border-radius: 25px; overflow: hidden; background: #222126; }
 .track-artwork img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .player-meta { margin: 26px 0 22px; }
 .player-meta h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere; }

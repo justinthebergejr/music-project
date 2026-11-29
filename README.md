@@ -48,9 +48,10 @@ before implementation; see the UI brief.
       currently playing file protected, `.part` downloads untouched, evicted ids 404.
 - [x] **Import boundaries.** ESLint flat config: `core/**` cannot import React, and only
       `core/platform` may import `@tauri-apps/*`.
-- [x] **YouTube metadata.** Artist and thumbnail shown in Now Playing; album retained in
-      track data when supplied by the extractor. Missing or failed artwork uses a fallback.
-- [x] **Tests.** 43 Vitest + 27 Rust (1 network test ignored).
+- [x] **YouTube metadata.** Artist shown and album retained in track data; Now Playing
+      prefers square YouTube Music cover art, then the extractor thumbnail as a fallback.
+- [x] **Tests.** 43 Vitest + 30 Rust (2 network tests ignored in the default run;
+      the cover-metadata network test also passes when run explicitly).
 - [ ] Search (URL paste only today)
 - [ ] Product UI: nav rail, playlist view, right-side Now Playing panel, album-art theming
 - [ ] Lyrics: LRCLIB line-sync, word-level TTML

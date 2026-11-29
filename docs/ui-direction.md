@@ -87,9 +87,10 @@ playback controls; decide its behavior deliberately rather than silently omittin
 - Large rounded cards, generous spacing, bold headings, and artwork-led composition.
 - Large rounded artwork in the Now Playing panel.
 - Artwork-based theming is planned; retain a readable fallback palette without artwork.
-- YouTube URL resolution now supplies thumbnail artwork and artist when available;
+- YouTube URL resolution now prefers square YouTube Music cover art and supplies artist when available;
   album is retained in track data for future features, without a displayed album label.
-  Thumbnails may be video artwork rather than album covers. This is not artwork-based
+  Video thumbnails remain a fallback if the best-effort Music cover lookup fails.
+  Use a square frame for actual artwork. This is not artwork-based
   theming or local-file tag extraction.
 - Preserve contrast, keyboard navigation, visible focus, and usable resizing on both
   platforms. Do not copy the reference's clipped bottom content as fixed behavior.

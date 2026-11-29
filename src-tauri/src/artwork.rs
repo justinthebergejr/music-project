@@ -1,0 +1,152 @@
+//! Best-effort YouTube Music cover metadata. Never used as an audio source.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use url::Url;
+
+const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+const MAX_CACHE_ENTRIES: usize = 128;
+type Cache = HashMap<String, (Instant, Option<String>)>;
+static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+
+/// Same exact-host image boundary as TypeScript and both CSPs.
+pub(crate) fn safe_artwork_url(raw: &str) -> Option<String> {
+    if raw.len() > 4096 || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let url = Url::parse(raw).ok()?;
+    let allowed = ["i.ytimg.com", "img.youtube.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com"];
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
+        || !matches!(url.port(), None | Some(443))
+        || !allowed.contains(&url.host_str()?)
+    {
+        return None;
+    }
+    Some(url.to_string())
+}
+
+pub(crate) fn music_cover(video_id: &str) -> Option<String> {
+    if video_id.len() != 11 || !video_id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
+        return None;
+    }
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    {
+        let entries = cache.lock().ok()?;
+        if let Some((created, cover)) = entries.get(video_id) {
+            let ttl = if cover.is_some() { 3600 } else { 60 };
+            if created.elapsed() < Duration::from_secs(ttl) {
+                return cover.clone();
+            }
+        }
+    }
+    // Do not hold the cache lock during network IO.
+    let cover = fetch_music_cover(video_id);
+    if let Ok(mut entries) = cache.lock() {
+        if entries.len() >= MAX_CACHE_ENTRIES {
+            let oldest = entries.iter().min_by_key(|(_, (time, _))| *time)
+                .map(|(key, _)| key.clone());
+            if let Some(key) = oldest { entries.remove(&key); }
+        }
+        entries.insert(video_id.to_string(), (Instant::now(), cover.clone()));
+    }
+    cover
+}
+
+fn fetch_music_cover(video_id: &str) -> Option<String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(3)).redirects(0).build();
+    // Public client metadata, not an API key or a signed-in session. This unofficial
+    // response shape may change; failures must fall back to the extractor thumbnail.
+    let body = serde_json::json!({
+        "context": { "client": {
+            "clientName": "WEB_REMIX", "clientVersion": "1.20261125.01.00",
+            "hl": "en", "gl": "US"
+        }},
+        "videoId": video_id
+    });
+    let response = agent.post("https://music.youtube.com/youtubei/v1/player?prettyPrint=false")
+        .set("Content-Type", "application/json")
+        .set("Origin", "https://music.youtube.com")
+        .send_string(&body.to_string()).ok()?;
+    let mut bytes = Vec::new();
+    response.into_reader().take(MAX_RESPONSE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_RESPONSE_BYTES { return None; }
+    let metadata: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    select_music_cover(&metadata, video_id)
+}
+
+fn select_music_cover(metadata: &serde_json::Value, video_id: &str) -> Option<String> {
+    if metadata.pointer("/videoDetails/videoId")?.as_str()? != video_id { return None; }
+    [
+        "/videoDetails/thumbnail/thumbnails",
+        "/microformat/microformatDataRenderer/thumbnail/thumbnails",
+    ].into_iter()
+        .filter_map(|path| metadata.pointer(path)?.as_array())
+        .flatten()
+        .filter_map(|thumbnail| {
+            let width = thumbnail.get("width")?.as_u64()?;
+            let height = thumbnail.get("height")?.as_u64()?;
+            if width != height || !(128..=2048).contains(&width) { return None; }
+            let url = safe_artwork_url(thumbnail.get("url")?.as_str()?)?;
+            Some((width, url))
+        })
+        .max_by_key(|(width, _)| *width)
+        .map(|(_, url)| url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn prefers_largest_square_cover_over_wide_video_thumbnail() {
+        let metadata = json!({
+            "videoDetails": { "videoId": "noiy7ajORtA", "thumbnail": {"thumbnails": [
+                {"url": "https://i.ytimg.com/vi/a/maxresdefault.jpg", "width": 1920, "height": 1080},
+                {"url": "https://yt3.googleusercontent.com/cover=w544-h544", "width": 544, "height": 544}
+            ]}},
+            "microformat": {"microformatDataRenderer": {"thumbnail": {"thumbnails": [
+                {"url": "https://yt3.googleusercontent.com/cover", "width": 1400, "height": 1400}
+            ]}}}
+        });
+        assert_eq!(select_music_cover(&metadata, "noiy7ajORtA").as_deref(),
+            Some("https://yt3.googleusercontent.com/cover"));
+        assert!(select_music_cover(&metadata, "another1234").is_none());
+    }
+
+    #[test]
+    fn rejects_missing_wide_unsafe_and_oversized_covers() {
+        for (url, width, height) in [
+            ("https://evil.test/cover", 544, 544),
+            ("http://yt3.googleusercontent.com/cover", 544, 544),
+            ("https://user:pw@yt3.googleusercontent.com/cover", 544, 544),
+            ("https://yt3.googleusercontent.com.evil.test/cover", 544, 544),
+            ("https://i.ytimg.com/cover", 1280, 720),
+            ("https://yt3.googleusercontent.com/cover", 4096, 4096),
+        ] {
+            let metadata = json!({"videoDetails": {"videoId": "noiy7ajORtA",
+                "thumbnail": {"thumbnails": [{"url": url, "width": width, "height": height}]}}});
+            assert!(select_music_cover(&metadata, "noiy7ajORtA").is_none());
+        }
+        assert!(select_music_cover(&json!({}), "noiy7ajORtA").is_none());
+        let no_dimensions = json!({"videoDetails": {"videoId": "noiy7ajORtA",
+            "thumbnail": {"thumbnails": [{"url": "https://yt3.googleusercontent.com/cover"}]}}});
+        assert!(select_music_cover(&no_dimensions, "noiy7ajORtA").is_none());
+    }
+
+    #[test]
+    fn rejects_invalid_video_ids_without_requesting_any_url() {
+        assert!(music_cover("../arbitrary").is_none());
+        assert!(music_cover("https://evil.test").is_none());
+    }
+
+    #[test]
+    #[ignore = "network: unofficial YouTube Music cover metadata"]
+    fn live_music_cover_uses_the_square_image_service() {
+        let cover = fetch_music_cover("noiy7ajORtA").expect("Music cover metadata");
+        assert!(cover.starts_with("https://yt3.googleusercontent.com/")
+            || cover.starts_with("https://lh3.googleusercontent.com/"));
+    }
+}

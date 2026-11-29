@@ -16,12 +16,12 @@ describe('media resolution cache', () => {
       url: 'http://127.0.0.1/m/token/metadata', path: '/cache/metadata.m4a',
       title: 'What You Know', duration: 191, video_id: 'metadata',
       artist: 'Two Door Cinema Club', album: 'Tourist History',
-      art_url: 'https://i.ytimg.com/vi/metadata/hqdefault.jpg',
+      art_url: 'https://yt3.googleusercontent.com/music-cover',
     });
     const track = await resolveYouTubeTrack('https://music.youtube.com/watch?v=metadata');
     expect(track.artist).toBe('Two Door Cinema Club');
     expect(track.album).toBe('Tourist History');
-    expect(track.artUrl).toBe('https://i.ytimg.com/vi/metadata/hqdefault.jpg');
+    expect(track.artUrl).toBe('https://yt3.googleusercontent.com/music-cover');
     await resolveTrackSource(track);
     expect(mocks.invoke).toHaveBeenCalledTimes(1);
   });

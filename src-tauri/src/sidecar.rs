@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use url::Url;
+use crate::artwork::safe_artwork_url;
 
 const ALLOWED_HOSTS: &[&str] = &[
     "youtube.com",
@@ -174,22 +175,6 @@ fn text(value: &serde_json::Value, key: &str) -> Option<String> {
 fn clean_text(value: &serde_json::Value) -> Option<String> {
     let value = value.as_str()?.trim();
     if value.is_empty() || value == "NA" { None } else { Some(value.to_string()) }
-}
-
-/// Remote image access is intentionally narrower than arbitrary HTTPS.
-fn safe_artwork_url(raw: &str) -> Option<String> {
-    if raw.len() > 4096 || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return None;
-    }
-    let url = Url::parse(raw).ok()?;
-    let allowed = ["i.ytimg.com", "img.youtube.com", "lh3.googleusercontent.com"];
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
-        || !matches!(url.port(), None | Some(443))
-        || !allowed.contains(&url.host_str()?)
-    {
-        return None;
-    }
-    Some(url.to_string())
 }
 
 pub fn is_supported_audio(path: &Path) -> bool {

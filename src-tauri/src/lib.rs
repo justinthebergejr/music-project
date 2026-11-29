@@ -2,6 +2,7 @@
 //! Anything with logic belongs in `media_server.rs`, `sidecar.rs`, or `bootstrap.rs`.
 
 mod bootstrap;
+mod artwork;
 mod library_fs;
 mod media_cache;
 mod media_server;
@@ -218,7 +219,9 @@ async fn resolve_track(
             .app_data_dir()
             .map_err(|e| format!("no app data directory: {e}"))?;
         let bin = bootstrap::locate(&data_dir).ok_or("yt-dlp is not installed yet")?;
-        let resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
+        let mut resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
+        // Artwork metadata is optional; its failure must never fail audio resolution.
+        resolved.art_url = artwork::music_cover(&resolved.video_id).or(resolved.art_url);
         let id = media.register(PathBuf::from(&resolved.path));
         Ok(ResolvedResponse {
             url: media.url_for(&id),

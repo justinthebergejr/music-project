@@ -46,7 +46,7 @@ export function NowPlaying({
       <input id="player-volume" type="range" min={0} max={1} step={0.01} value={volume}
         onChange={(event) => onVolume(Number(event.target.value))} />
       {error && <p className="playback-error" role="alert">{error.message}</p>}
-      <p className="player-footnote">Artwork uses the available YouTube thumbnail, with a fallback if unavailable.<br />Account connection and lyrics come later.</p>
+      <p className="player-footnote">Artwork prefers YouTube Music covers; video thumbnails are a fallback.<br />Account connection and lyrics come later.</p>
     </div>
   );
 }
