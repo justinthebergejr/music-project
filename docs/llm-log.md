@@ -307,3 +307,53 @@ exactly one `createObjectURL` call; the dispose test asserts the active URL is r
 
 **Why it matters:** cancellation, playback ordering, and memory lifetime are three
 separate obligations; a single sequence token only covers the middle one.
+
+---
+
+## 13. Pausing during preparation did not cancel eventual playback
+
+**Context:** Priority 1 edge-case review before exposing the product player controls.
+
+**What the code did:** `pause()` changed state but left the resolver/preparation token
+valid. A delayed resolve could still attach and play. Resuming a cancelled replacement
+also risked playing the old element source under the new track's title.
+
+**Fix:** pause invalidates pending playback and aborts preparation; the controller tracks
+whether the current source is ready and re-resolves when necessary. A pending `play()`
+also checks its token after waiting for the audio context.
+
+**Regression tests:** cancellation during loading and pause during context resume in
+`PlayerController.test.ts`.
+
+## 14. End-of-queue navigation marked ended without stopping audio
+
+**Context:** Priority 1 next/repeat control review.
+
+**What the code did:** `next()` at the end of a multi-track queue changed the snapshot
+but did not pause the element; a single-track queue always returned itself.
+
+**Fix:** end-of-queue navigation pauses/cancels playback; a one-track queue only wraps
+for repeat-all. Repeat-one's natural-ended handler still replays the track.
+
+**Regression tests:** end-of-queue stopping and repeat-all wrap tests.
+
+## 15. Audio-context failure leaked a prepared Blob URL
+
+**Context:** Priority 1 failure-path review.
+
+**What the code did:** when preparation succeeded but context resume failed, the current
+request returned without revoking its unattached object URL.
+
+**Fix:** revoke the prepared URL before reporting the context error.
+
+**Regression test:** `revokes a prepared audio blob when the context cannot resume`.
+
+## 16. UI tests were initially excluded by the test-file glob
+
+**Context:** adding static-render TSX tests for the concept-aligned smoke-test shell.
+
+**What the code did:** the existing Vitest include pattern matched only `.test.ts`,
+so a successful test command silently skipped the new `.test.tsx` file.
+
+**Fix:** include both extensions and verify that five files run, including the UI tests.
+These rendering tests do not claim browser interactions or native playback coverage.

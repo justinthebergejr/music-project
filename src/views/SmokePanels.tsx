@@ -1,8 +1,6 @@
 import type { RefObject } from 'react';
 import { EQ_BANDS } from '../core/audio/AudioEngine';
-import type { TrackSource } from '../core/library/types';
 import { progressPercent, type ToolchainStatus } from '../core/platform/toolchain';
-import type { PlayerState } from '../core/player/types';
 import type { Check } from '../features/smoke/checks';
 
 /**
@@ -52,6 +50,7 @@ export function SourcePanel({
   onRecheck,
   busy,
   toolchainReady,
+  nativeAvailable,
 }: {
   url: string;
   onUrlChange: (value: string) => void;
@@ -60,92 +59,33 @@ export function SourcePanel({
   onRecheck: () => void;
   busy: string | null;
   toolchainReady: boolean;
+  nativeAvailable: boolean;
 }) {
   return (
     <section className="panel">
-      <h2>1 · Source</h2>
+      <h2>Start listening</h2>
+      <p className="source-description">YouTube URL playback today. YouTube Music sign-in is planned, not connected.</p>
       <div className="row">
         <input
+          aria-label="YouTube track URL"
           value={url}
           onChange={(event) => onUrlChange(event.target.value)}
           placeholder="https://music.youtube.com/watch?v=…"
           spellCheck={false}
         />
-        <button onClick={onResolve} disabled={busy !== null || !toolchainReady}>
+        <button className="primary" onClick={onResolve} disabled={busy !== null || !toolchainReady || !url.trim()}>
           Resolve
         </button>
       </div>
       <div className="row">
-        <button className="ghost" onClick={onOpenLocal} disabled={busy !== null}>
+        <button className="ghost" onClick={onOpenLocal} disabled={busy !== null || !nativeAvailable}>
           Open local file…
         </button>
-        <button className="ghost" onClick={onRecheck} disabled={busy !== null}>
+        <button className="ghost" onClick={onRecheck} disabled={busy !== null || !nativeAvailable}>
           Recheck toolchain
         </button>
       </div>
       {busy && <p className="busy">{busy}</p>}
-    </section>
-  );
-}
-
-export function TransportPanel({
-  title,
-  source,
-  state,
-  positionSec,
-  durationSec,
-  hasTrack,
-  onTogglePlay,
-  onRestart,
-  onSeekTest,
-  onSeek,
-}: {
-  title: string;
-  source: TrackSource | 'none';
-  state: PlayerState;
-  positionSec: number;
-  durationSec: number;
-  hasTrack: boolean;
-  onTogglePlay: () => void;
-  onRestart: () => void;
-  onSeekTest: () => void;
-  onSeek: (seconds: number) => void;
-}) {
-  const playing = state === 'playing';
-  const maximum = Math.max(1, durationSec);
-
-  return (
-    <section className="panel">
-      <h2>2 · Transport</h2>
-      <div className="now">
-        <span className="source-dot" data-kind={source} />
-        <div>
-          <div className="track-title">{title}</div>
-          <div className="muted">
-            {formatTime(positionSec)} / {formatTime(durationSec)} · {state}
-          </div>
-        </div>
-      </div>
-      <div className="row">
-        <button className="primary" onClick={onTogglePlay} disabled={!hasTrack || state === 'loading'}>
-          {playing ? 'Pause' : 'Play'}
-        </button>
-        <button className="ghost" onClick={onRestart} disabled={!hasTrack}>
-          ⟲
-        </button>
-        <button className="ghost" onClick={onSeekTest} disabled={!hasTrack}>
-          Seek → 80%
-        </button>
-      </div>
-      <input
-        className="scrub"
-        type="range"
-        min={0}
-        max={maximum}
-        step={0.1}
-        value={Math.min(positionSec, maximum)}
-        onChange={(event) => onSeek(Number(event.target.value))}
-      />
     </section>
   );
 }
@@ -159,7 +99,7 @@ export function EqPanel({
 }) {
   return (
     <section className="panel">
-      <h2>3 · 10-band EQ</h2>
+      <h2>10-band equalizer</h2>
       <div className="eq">
         {EQ_BANDS.map((band, index) => (
           <div className="band" key={band}>
@@ -190,7 +130,7 @@ export function VisualizerPanel({
 }) {
   return (
     <section className="panel visual">
-      <h2>4 · Visualizer</h2>
+      <h2>Live visualizer</h2>
       <canvas ref={canvasRef} />
       <div className="meter">
         <span>analyser peak</span>
@@ -206,7 +146,7 @@ export function VisualizerPanel({
 export function ChecklistPanel({ checks }: { checks: Check[] }) {
   return (
     <section className="panel">
-      <h2>5 · Checklist</h2>
+      <h2>Smoke-test checklist</h2>
       <ul className="checks">
         {checks.map((check) => (
           <li key={check.id} data-state={check.state}>
@@ -229,11 +169,4 @@ export function LogPanel({ log }: { log: string[] }) {
       <pre>{log.join('\n') || 'waiting…'}</pre>
     </section>
   );
-}
-
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds)) return '0:00';
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.floor(seconds % 60);
-  return `${minutes}:${rest.toString().padStart(2, '0')}`;
 }

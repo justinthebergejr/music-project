@@ -1,6 +1,6 @@
 # Malice
 
-A desktop music player for macOS, with a Windows build wired into CI: local files plus
+A desktop music player for Windows and macOS, both equal-priority targets: local files plus
 streamed audio resolved from YouTube Music, a 10-band EQ, a real-time visualizer, and —
 in progress — album-art theming and synced lyrics.
 
@@ -9,9 +9,27 @@ working demo, the write-up, and the evidence that LLM output was specified, revi
 tested, and hardened rather than accepted. That evidence lives in
 [`docs/llm-log.md`](docs/llm-log.md).
 
-> **Status: Day 2 of 14.** The playback and data spine is complete and verified at the code
-> level. macOS is the demo target; Windows builds in CI but has not been run by hand. The UI
+> **Status: Priority 1 — smoke-test UI foundation.** The playback and data spine is implemented and verified at the code
+> level. Windows and macOS are equally important; Windows has not been run by hand. The UI
 > in this repository is still a diagnostic harness — the product shell comes next.
+
+## Product direction for contributors and LLMs
+
+Read [`docs/ui-direction.md`](docs/ui-direction.md) before implementing UI features.
+The agreed direction is a dark dashboard with a left navigation rail, central library/
+home content, and a persistent **right-side Now Playing panel**, not a bottom player bar.
+The brief records the supplied mockup, scope guardrails, and equal Windows/macOS priority.
+Both platforms must be included in feature acceptance and release verification.
+The smoke-test screen now uses this shared frame as the baseline for incremental UI
+development. Each phase uses a separate branch and PR to `main`; see
+[`docs/contributing.md`](docs/contributing.md) for the review/merge gate.
+
+**Source priority:** the intended experience supports either a local library with
+playlists or signing into YouTube Music. YouTube Music account integration is a
+priority; local-file enhancements are lower priority. Sign-in/account library access
+is **not implemented** by the current yt-dlp resolver. Authentication options, service
+restrictions, account capabilities, and secure credential handling must be investigated
+before implementation; see the UI brief.
 
 ## Status
 
@@ -30,9 +48,9 @@ tested, and hardened rather than accepted. That evidence lives in
       currently playing file protected, `.part` downloads untouched, evicted ids 404.
 - [x] **Import boundaries.** ESLint flat config: `core/**` cannot import React, and only
       `core/platform` may import `@tauri-apps/*`.
-- [x] **Tests.** 25 Vitest + 22 Rust (1 network test ignored).
+- [x] **Tests.** 35 Vitest + 22 Rust (1 network test ignored).
 - [ ] Search (URL paste only today)
-- [ ] Product UI: nav rail, playlist view, player bar, album-art theming
+- [ ] Product UI: nav rail, playlist view, right-side Now Playing panel, album-art theming
 - [ ] Lyrics: LRCLIB line-sync, word-level TTML
 - [ ] Verified on Windows by hand
 
@@ -42,9 +60,11 @@ See [`docs/day1-smoke-test.md`](docs/day1-smoke-test.md).
 
 ## Requirements
 
-- macOS on Apple Silicon (the only supported macOS target; Intel is out of scope)
-- Node 20+ and Rust stable (`rustup`)
-- Xcode Command Line Tools (`xcode-select --install`)
+- Windows x64 or macOS on Apple Silicon; both are equal-priority targets
+- Intel macOS is out of scope
+- Node 22.12+ (22.x) or 24.x and Rust stable (`rustup`)
+- macOS: Xcode Command Line Tools (`xcode-select --install`)
+- Windows: Visual Studio C++ Build Tools (Desktop development with C++) and WebView2
 
 `yt-dlp` is **not** a prerequisite — the app installs and maintains its own verified copy.
 
@@ -90,6 +110,17 @@ cargo test                           22 passed, 1 ignored (network install test)
 Manual checks are **not** claimed here. This checkout was verified in a headless agent
 environment with no GUI or audio device, so K/L/M above are unticked on purpose. Run
 `npm run tauri dev` on the target Mac before calling Day 2 complete.
+
+### Priority 1 verification
+
+The concept-aligned smoke-test frame is implemented. Frontend build/lint and all
+35 Vitest tests pass; Windows Rust tests pass (22, with 1 network test ignored) after
+supplying the installed SDK resource compiler through `RC`. Native playback acceptance
+is still pending on **both** operating systems. See
+[`docs/priority-1-review.md`](docs/priority-1-review.md) and the updated
+[`smoke-test checklist`](docs/day1-smoke-test.md).
+Windows MSI and NSIS installers build successfully; installation/launch/audio results
+are not yet claimed.
 
 ## How it works
 
@@ -146,7 +177,8 @@ opens a local port. Those are the threat model, not footnotes.
   a host allowlist, and rejection of whitespace/control characters in URLs.
 - The media server binds `127.0.0.1` on an ephemeral port, requires a per-launch token,
   serves only opaque ids from an in-memory map, and sends `Cache-Control: no-store`.
-- No account, no cookies, no telemetry. No credentials exist to steal.
+- Currently no account, cookies, or telemetry. Planned YouTube Music sign-in requires
+  a separate authentication and secure credential-storage review before implementation.
 
 Checklist and current status: [`docs/security-tests.md`](docs/security-tests.md).
 Threat model: [`docs/threat-model.md`](docs/threat-model.md).
@@ -155,7 +187,8 @@ Threat model: [`docs/threat-model.md`](docs/threat-model.md).
 
 - **Streaming relies on yt-dlp against YouTube, which is a Terms-of-Service gray area.**
   Nothing is distributed and no media is redistributed. The extractor breaks when YouTube
-  changes; local playback is the primary supported path. Treat this as a research prototype.
+  changes; local playback remains a fallback. YouTube Music account integration is a
+  priority but is not implemented. Treat this as a research prototype.
 - **"Ad-free" is a consequence, not a feature.** Playing a resolved stream loads no YouTube
   player, so no ad is served. It is not ad-blocking, and there is no fallback that preserves
   that property if extraction fails.
@@ -165,8 +198,9 @@ Threat model: [`docs/threat-model.md`](docs/threat-model.md).
   eventually, and are never uploaded.
 - **Unsigned builds.** macOS warns on first open. The project does not recommend stripping
   quarantine flags; build from source instead.
-- **Windows is unverified by hand.** Asset naming, the download path, and installer
-  bundling have never run on a real Windows machine.
+- **Windows runtime is unverified by hand.** Rust tests and MSI/NSIS packaging pass on
+  Windows, but installer execution, first-launch bootstrap, and audible playback still
+  need hands-on acceptance.
 
 ## Project layout
 
@@ -191,8 +225,8 @@ specs/                 one spec per module, written before the code
 
 | Phase | Work |
 |---|---|
-| Day 3 | Product shell: top bar, nav rail, playlist view, player bar, album-art theming |
-| Days 4–5 | Search, robustness, first-run polish, Windows sanity pass |
+| Day 3 | Product shell: search, nav rail, playlist view, right-side Now Playing panel, album-art theming |
+| Days 4–5 | Search, robustness, first-run polish, Windows and macOS verification |
 | Days 6–9 | Now Playing panel, lyrics pipeline (LRCLIB line-sync, word-level TTML) |
 | Days 10–11 | Security pass: lyric-rendering XSS, parser DoS caps, rate limiting, dependency audit |
 | Days 12–14 | Demo hardening, offline rehearsal, write-up, buffer |

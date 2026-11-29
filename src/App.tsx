@@ -10,13 +10,15 @@ import { usePlayer } from './features/player/usePlayer';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
 import { useToolchainStatus } from './features/smoke/useToolchainStatus';
 import { INITIAL_CHECKS, type Check, type CheckState } from './features/smoke/checks';
+import { AppShell } from './views/AppShell';
+import { NowPlaying } from './views/NowPlaying';
+import { isTauri } from './core/platform/runtime';
 import {
   ChecklistPanel,
   EqPanel,
   LogPanel,
   SourcePanel,
   ToolchainBanner,
-  TransportPanel,
   VisualizerPanel,
 } from './views/SmokePanels';
 
@@ -36,6 +38,7 @@ export default function App() {
   const [eq, setEq] = useState<number[]>(() => EQ_BANDS.map(() => 0));
   const [log, setLog] = useState<string[]>([]);
   const [env, setEnv] = useState('');
+  const [volume, setVolume] = useState(1);
 
   const note = useCallback((line: string) => {
     setLog((previous) => [`${new Date().toLocaleTimeString()}  ${line}`, ...previous].slice(0, 60));
@@ -49,7 +52,7 @@ export default function App() {
   useEffect(() => {
     setCheck('graph', 'pass', `${engine.ctx.state} · ${engine.ctx.sampleRate} Hz`);
     setEnv(
-      `${navigator.userAgent.includes('Mac') ? 'macOS/WKWebView' : 'Windows/WebView2'} · dpr ${window.devicePixelRatio.toFixed(2)}`,
+      `${isTauri() ? (navigator.userAgent.includes('Mac') ? 'macOS/WKWebView' : 'Windows/WebView2') : 'Browser preview · native playback unavailable'} · dpr ${window.devicePixelRatio.toFixed(2)}`,
     );
 
     const canvas = canvasRef.current;
@@ -111,19 +114,23 @@ export default function App() {
     setCheck('yt', 'todo');
 
     try {
+      // Resume before metadata resolution consumes the click's user activation.
+      const resumed = engine.resume();
+      resumed.catch(() => undefined);
       const started = performance.now();
       const track = await resolveYouTubeTrack(target);
       const elapsed = Math.round(performance.now() - started);
       setCheck('resolve', 'pass', `cached in ${elapsed}ms · ${track.id.replace(/^yt:/, '')}`);
       note(`resolved "${track.title}" in ${elapsed}ms`);
 
+      await resumed;
       await player.playTrack(track);
-      const error = player.getSnapshot().error;
+      const { error, state } = player.getSnapshot();
       if (error && error.code !== 'aborted') {
         setCheck('yt', 'fail', error.message);
         note(`playback failed: ${error.message}`);
       } else {
-        setCheck('yt', 'pass');
+        setCheck('yt', state === 'playing' ? 'pass' : 'todo', state === 'playing' ? undefined : `playback ${state}`);
       }
     } catch (error) {
       setCheck('resolve', 'fail', String(error));
@@ -131,11 +138,13 @@ export default function App() {
     } finally {
       setBusy(null);
     }
-  }, [note, player, setCheck, url]);
+  }, [engine, note, player, setCheck, url]);
 
   const openLocal = useCallback(async () => {
     setBusy('opening file…');
     try {
+      const resumed = engine.resume();
+      resumed.catch(() => undefined);
       const picked = await open({
         multiple: false,
         directory: false,
@@ -144,13 +153,14 @@ export default function App() {
       if (typeof picked !== 'string') return;
 
       const track = await importLocalTrack(picked);
+      await resumed;
       await player.playTrack(track);
-      const error = player.getSnapshot().error;
+      const { error, state } = player.getSnapshot();
       if (error && error.code !== 'aborted') {
         setCheck('local', 'fail', error.message);
         note(`local playback failed: ${error.message}`);
       } else {
-        setCheck('local', 'pass', track.title);
+        setCheck('local', state === 'playing' ? 'pass' : 'todo', state === 'playing' ? track.title : `playback ${state}`);
         note(`serving local file: ${track.title}`);
       }
     } catch (error) {
@@ -159,10 +169,10 @@ export default function App() {
     } finally {
       setBusy(null);
     }
-  }, [note, player, setCheck]);
+  }, [engine, note, player, setCheck]);
 
   const togglePlay = useCallback(() => {
-    if (snapshot.state === 'playing') player.pause();
+    if (snapshot.state === 'playing' || snapshot.state === 'loading') player.pause();
     else void player.play();
   }, [player, snapshot.state]);
 
@@ -203,23 +213,27 @@ export default function App() {
   );
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="logo">M</div>
-        <div className="titles">
-          <h1>Malice</h1>
-          <span className="tag">day 2 · player</span>
-        </div>
+    <AppShell player={
+      <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
+        onSeek={(seconds) => player.seek(seconds)}
+        onVolume={(value) => { player.setVolume(value); setVolume(value); }}
+        onPrevious={() => void player.previous()} onNext={() => void player.next()}
+        onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)} />
+    }>
+      <header className="dashboard-header">
+        <div className="eyebrow">Malice / foundation</div>
+        <div className="dashboard-title"><h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}.</h1><span className="tag">Smoke test</span></div>
+        <p className="intro">A little sound. A solid foundation.</p>
         <div className="env">
           {env}
           {toolchain?.phase === 'ready' && toolchain.version ? ` · yt-dlp ${toolchain.version}` : ''}
         </div>
       </header>
 
-      <ToolchainBanner status={toolchain} onRetry={recheck} />
+      {isTauri() ? <ToolchainBanner status={toolchain} onRetry={recheck} /> :
+        <p className="preview-notice">Layout preview only. Run <code>npm run tauri dev</code> for native playback; use a built bundle for smoke-test acceptance.</p>}
 
-      <main className="layout">
-        <div className="column">
+      <section id="source" className="source-section" aria-label="Playback source">
           <SourcePanel
             url={url}
             onUrlChange={setUrl}
@@ -228,28 +242,26 @@ export default function App() {
             onRecheck={recheck}
             busy={busy}
             toolchainReady={toolchain?.phase === 'ready'}
+            nativeAvailable={isTauri()}
           />
-          <TransportPanel
-            title={snapshot.track?.title ?? 'nothing loaded'}
-            source={snapshot.track?.source ?? 'none'}
-            state={snapshot.state}
-            positionSec={snapshot.positionSec}
-            durationSec={snapshot.durationSec}
-            hasTrack={snapshot.track !== null}
-            onTogglePlay={togglePlay}
-            onRestart={() => player.seek(0)}
-            onSeekTest={() => void seekTest()}
-            onSeek={(seconds) => player.seek(seconds)}
-          />
-          <EqPanel gains={eq} onChange={updateBand} />
-        </div>
-
-        <div className="column">
+      </section>
+      <div className="section-heading"><div><span className="eyebrow">Live audio</span><h2>Make some waves.</h2></div><span className="status-pill">One audio graph</span></div>
+      <div className="audio-panels">
           <VisualizerPanel canvasRef={canvasRef} peak={peak} />
+          <EqPanel gains={eq} onChange={updateBand} />
+      </div>
+      <section id="diagnostics" aria-labelledby="diagnostics-title">
+        <div className="section-heading"><div><span className="eyebrow">Priority 1 / Windows + macOS</span><h2 id="diagnostics-title">Foundation checks</h2></div></div>
+        <p className="intro">Run these before building the next feature. Green signals are not a substitute for hearing the built app on both platforms.</p>
+        <div className="row test-actions">
+          <button onClick={() => void seekTest()} disabled={!snapshot.track || snapshot.state === 'loading'}>Seek → 80%</button>
+          <button onClick={() => player.seek(0)} disabled={!snapshot.track || snapshot.state === 'loading'}>Restart track</button>
+        </div>
+        <div className="diagnostic-panels">
           <ChecklistPanel checks={checks} />
           <LogPanel log={log} />
         </div>
-      </main>
-    </div>
+      </section>
+    </AppShell>
   );
 }

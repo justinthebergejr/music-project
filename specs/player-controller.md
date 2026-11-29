@@ -87,6 +87,10 @@ idle --playTrack--> loading --play event--> playing
   rejections. A superseded call reports `aborted` in `snapshot.error`.
 - `dispose()` pauses the element, removes every listener, aborts in-flight preparation,
   revokes the active object URL, clears subscribers, and makes all later calls no-ops.
+- `pause()` during loading invalidates the pending playback and aborts Blob preparation.
+  A later `play()` re-resolves the selected track if no new source was attached; it
+  must never resume the previous track under the new track's metadata.
+- `pause()` also invalidates a pending `play()` waiting for the audio context.
 
 ## Duration policy (moved out of App.tsx)
 
@@ -135,6 +139,7 @@ The controller therefore preserves the cache-then-play Blob path:
 - The previous object URL is revoked **after** the new `src` is assigned and `load()` is
   called. Revoking before the assignment can abort the load that is still current.
 - A stale preparation revokes its own object URL immediately.
+- Failure to resume the audio context also revokes the prepared, unattached object URL.
 
 ## Ambiguities and chosen boring options
 
