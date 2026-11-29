@@ -1,18 +1,19 @@
 # Desktop design system
 
 This is the standing visual rule for every new view: library, queue, lyrics, DSP,
-settings, and diagnostics. It supersedes the original concept's coral palette,
-oversized rounded cards, greetings, hero headings, and prototype narration.
+settings, and diagnostics. The latest owner revision restores warm grays, coral/
+orange-red controls, and the local-time greeting. Keep the quieter structure and
+remove prototype narration, not the app's warmth or personality.
 
 ## Surfaces and type
 
 | Token / rule | Value |
 |---|---|
-| Window | `#0F0F12` |
-| Elevated surface | `#16161A` |
+| Window | warm charcoal `#1B1B1F` |
+| Elevated surface | warm gray `#28272E` |
 | Hairline | `1px solid rgba(255,255,255,0.07)` |
 | Primary text | `#E8E8ED` |
-| Secondary text | `#92929E` |
+| Secondary text | `#AAA5B0` |
 | Typography | native system stack: Apple system / Segoe UI |
 | Body | 12–13px, normal weight |
 | Module label | 12px, medium weight; sentence case |
@@ -27,17 +28,22 @@ only where useful for chrome/disclosures. Never blur a live canvas underneath a 
 Avoid colored panels, glowing dots, high-contrast outlines, giant pills, or poster-like
 headings. Keep padding and hierarchy consistent rather than inventing per-view styles.
 
-## Album-adaptive accent
+## Default accent
 
 Primary control tokens live on the shared shell:
 
-- `--accent`: Material 3 dark primary; play, active navigation, ranges, EQ, visualizer.
-- `--on-accent`: Material 3 dark on-primary for text/icons on filled accent controls.
-- `--accent-soft`: Material 3 primary-container for restrained selection treatment.
-- Default: silver/ice `#BDC7D3`, on-accent `#18212A`, soft `#2A323C`.
+- `--accent`: coral/orange-red `#FF664D`; play, Resolve, logo, navigation, ranges, EQ, visualizer.
+- `--on-accent`: dark `#20120E` text/icons on filled accent controls.
+- `--accent-soft`: warm `#49302F` for restrained selection treatment.
+- These are shared app colors, independent of which album is playing. Missing artwork
+  must not turn the app silver; do not automatically replace coral with cover colors.
 
-Use Google's `@material/material-color-utilities`, not a hard-coded color chosen from
-a title or a URL. The pipeline samples 64×64 artwork pixels, quantizes with Celebi,
+## Retained artwork-theme infrastructure (inactive)
+
+Material 3 utilities and tests remain for a possible future opt-in theme mode.
+There is currently no theme-mode switch and the app does not run palette extraction.
+Do not enable it without an explicit product decision. The retained pipeline uses
+Google's `@material/material-color-utilities`, samples 64×64 artwork pixels, quantizes with Celebi,
 selects a source with Score, and derives dark Tonal Spot roles. Empty, pending, failed,
 transparent, or near-monochrome artwork stays silver. Source changes cannot apply
 stale colors from a prior track. The contrast between primary and on-primary is tested.
@@ -52,8 +58,10 @@ failure of audio playback or artwork display.
 
 - One functional label per module: **Visualizer**, **Equalizer**, **Queue**,
   **Audio Engine**, **Settings**, **Lyrics**.
-- No greetings, slogans, conversational filler, development milestones, or full-sentence
-  explanations inside cards/panels. Keep limitations and roadmap details in documentation.
+- Keep **Good morning / Good afternoon / Good evening** as the single local-time page
+  greeting. It updates when the app stays open. Do not append a tagline or development badge.
+- No slogans, conversational filler, development milestones, or full-sentence explanations
+  inside cards/panels. Keep limitations and roadmap details in documentation.
 - No “Foundation”, “Smoke Test”, “Live Audio”, “One audio graph” badges in the listening UI.
 - Empty states are terse: **No track**, **Unknown artist**, **Artwork unavailable**.
 - State should be evident in controls. Do not duplicate play/pause state in a badge.
@@ -82,10 +90,10 @@ failure of audio playback or artwork display.
 
 ## Review checklist
 
-- [ ] Uses shared tokens; no independent fixed accent palette.
+- [ ] Uses the shared warm-gray/coral tokens; no independent per-feature palette.
 - [ ] One label per module; no explanatory paragraphs or roadmap narration.
 - [ ] Idle/loading/error/empty states are quiet and functional.
-- [ ] Artwork changes recolor controls; missing/failed artwork resets to silver.
+- [ ] Greeting matches local time; artwork changes do not replace the coral app accent.
 - [ ] Metadata, playback, seeking, EQ, and diagnostics still function.
 - [ ] Keyboard navigation, resize behavior, and contrast checked.
 - [ ] Windows and macOS results recorded honestly.

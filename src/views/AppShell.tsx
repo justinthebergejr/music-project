@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { SILVER_PALETTE, type ArtworkPalette } from '../core/theme/palette';
+import { CORAL_PALETTE, type ArtworkPalette } from '../core/theme/tokens';
 
 /** Shared product frame. Diagnostics are content, not a second application shell. */
-export function AppShell({ children, player, toolbar, status, palette = SILVER_PALETTE }: {
+export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE }: {
   children: ReactNode; player: ReactNode; toolbar?: ReactNode; status?: ReactNode;
   palette?: ArtworkPalette;
 }) {

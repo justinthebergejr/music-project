@@ -14,7 +14,8 @@ import { AppShell } from './views/AppShell';
 import { NowPlaying } from './views/NowPlaying';
 import { isTauri } from './core/platform/runtime';
 import { Diagnostics } from './views/Diagnostics';
-import { useArtworkPalette } from './features/theme/useArtworkPalette';
+import { CORAL_PALETTE } from './core/theme/tokens';
+import { Greeting } from './views/Greeting';
 import {
   ChecklistPanel,
   EqPanel,
@@ -39,7 +40,7 @@ export default function App() {
   const [env, setEnv] = useState('');
   const [volume, setVolume] = useState(1);
   const [sourceError, setSourceError] = useState<string | null>(null);
-  const palette = useArtworkPalette(snapshot.track?.artUrl ?? null);
+  const palette = CORAL_PALETTE;
 
   const note = useCallback((line: string) => {
     setLog((previous) => [`${new Date().toLocaleTimeString()}  ${line}`, ...previous].slice(0, 60));
@@ -251,7 +252,7 @@ export default function App() {
         onPrevious={() => void player.previous()} onNext={() => void player.next()}
         onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)} />
     }>
-      <h1 className="sr-only">Playback</h1>
+      <Greeting />
       <div className="audio-panels">
           <VisualizerPanel canvasRef={canvasRef} peak={snapshot.state === 'playing' ? peak : 0} />
           <EqPanel gains={eq} onChange={updateBand} />

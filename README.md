@@ -16,11 +16,11 @@ tested, and hardened rather than accepted. That evidence lives in
 ## Product direction for contributors and LLMs
 
 Read [`docs/ui-direction.md`](docs/ui-direction.md) before implementing UI features.
-Follow [`docs/design-system.md`](docs/design-system.md) for all new UI: quiet obsidian/
-smoked-glass surfaces, hairline borders, short functional labels, and Material 3
-album-art accents with a silver fallback. No taglines, roadmap paragraphs, or prototype
-badges inside panels. The left rail and **right-side Now Playing panel** remain.
-The original mockup establishes composition, not the superseded coral/hero-card styling.
+Follow [`docs/design-system.md`](docs/design-system.md) for all new UI: warm grays,
+coral/orange-red accents, a local-time greeting, hairline borders, and short functional
+module labels. Keep the compact toolbar and bottom Diagnostics, without taglines,
+roadmap paragraphs, or prototype badges. The left rail and **right-side Now Playing
+panel** remain. Automatic album-art theming is inactive; coral is the app default.
 Both platforms must be included in feature acceptance and release verification.
 The smoke-test screen now uses this shared frame as the baseline for incremental UI
 development. Each phase uses a separate branch and PR to `main`; see
@@ -53,7 +53,7 @@ before implementation; see the UI brief.
       `core/platform` may import `@tauri-apps/*`.
 - [x] **YouTube metadata.** Artist shown and album retained in track data; Now Playing
       prefers square YouTube Music cover art, then the extractor thumbnail as a fallback.
-- [x] **Tests.** 56 Vitest + 31 Rust (2 network tests ignored in the default run;
+- [x] **Tests.** 64 Vitest + 31 Rust (2 network tests ignored in the default run;
       the cover-metadata network test also passes when run explicitly).
 - [ ] Search (URL paste only today)
 - [ ] Product UI: nav rail, playlist view, right-side Now Playing panel, album-art theming
@@ -133,7 +133,7 @@ records artist/album/artwork extraction, live metadata checks, tests, branch dep
 and the remaining native acceptance checks.
 
 Quiet desktop refinement: [`docs/quiet-desktop-review.md`](docs/quiet-desktop-review.md)
-records the compact toolbar, bottom Diagnostics, Material 3 artwork accents, and
+records the compact toolbar, bottom Diagnostics, restored coral palette/greeting, and
 remaining cross-platform checks. Visible labels are deliberately functional; feature
 limitations belong in these documents, not explanatory UI cards.
 
@@ -251,7 +251,8 @@ specs/                 one spec per module, written before the code
 MIT — see [`LICENSE`](LICENSE).
 
 Third-party terms: `yt-dlp` is Unlicense; Tauri, React, and Vite are MIT/Apache-2.0.
-Google Material Color Utilities is Apache-2.0 and supplies the artwork-derived palette.
+Google Material Color Utilities is Apache-2.0; its palette infrastructure is retained
+but inactive in the current warm/coral UI.
 **ffmpeg is deliberately not bundled** — if it ever is, it must be an LGPL build shipped as
 a separate executable with a source offer.
 

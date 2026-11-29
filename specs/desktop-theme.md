@@ -2,17 +2,22 @@
 
 Branch: `phase/quiet-desktop-ui`. This is a visual refinement, not a new playback owner.
 
-- Obsidian `#0F0F12`, elevated `#16161A`, 1px white/7% borders, system typography.
-  Single functional module labels; no taglines, greetings, milestone badges, roadmap
-  prose, or explanatory sentences inside panels. Artwork corners: 8px.
+**Latest owner correction:** restore warm gray surfaces (`#1B1B1F` / `#28272E`),
+coral/orange-red primary controls (`#FF664D`), and the local-time greeting. Retain the
+compact toolbar, bottom Diagnostics, small functional module labels, 8px artwork,
+and clean resting visualizer. Automatic artwork theming is inactive; its utilities
+and tests remain available. This correction supersedes the initial palette and
+no-greeting requirements; it does not restore taglines or roadmap copy.
+
+- Warm charcoal `#1B1B1F`, elevated gray `#28272E`, 1px white/7% borders, system typography.
+  Local-time page greeting and single functional module labels; no taglines, milestone
+  badges, roadmap prose, or explanatory sentences inside panels. Artwork corners: 8px.
 - Source URL, Resolve, and Open File share a compact top toolbar. Runtime/toolchain
   status lives at the bottom edge; checklist, logs, and test actions live in a
   keyboard-accessible Diagnostics disclosure with Escape/close support.
-- Derive accent/on-accent from album pixels using Google's Material Color Utilities:
-  Celebi quantization, Score source selection, and dark Material 3 Tonal Spot roles.
-  No hand-picked orange or title/URL hashing. Empty, grayscale, failed, and pending
-  artwork use a muted silver/ice fallback. Stale image loads cannot recolor a new track.
-- Sample at most 64×64 pixels once per artwork change, never on the audio/render
+- Use shared coral/orange-red controls regardless of artwork. The app does not call
+  the retained Material 3 extraction hook. Do not add an automatic theme switch.
+- Retained optional extraction utilities sample at most 64×64 pixels, never on the audio/render
   animation loop. Reject oversized dimensions and release bitmap/object URL resources.
 - Native artwork sampling uses a dedicated, exact-host HTTPS image command, no generic
   fetch proxy: no redirects, 3-second timeout, 2 MiB cap, JPEG/PNG/WebP signatures only.

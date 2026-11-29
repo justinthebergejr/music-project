@@ -3,17 +3,8 @@ import {
   QuantizerCelebi, SchemeTonalSpot, Score,
 } from '@material/material-color-utilities';
 
-export interface ArtworkPalette {
-  accent: string;
-  onAccent: string;
-  accentSoft: string;
-}
-
-export const SILVER_PALETTE: ArtworkPalette = {
-  accent: '#bdc7d3',
-  onAccent: '#18212a',
-  accentSoft: '#2a323c',
-};
+import { SILVER_PALETTE, type ArtworkPalette } from './tokens';
+export { SILVER_PALETTE, type ArtworkPalette } from './tokens';
 
 /** Material 3 dark Tonal Spot roles from sampled artwork, never the track title. */
 export function paletteFromPixels(pixels: ArrayLike<number>): ArtworkPalette {

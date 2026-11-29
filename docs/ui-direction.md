@@ -5,9 +5,9 @@ replacing the diagnostic harness. It describes intended behavior, not features a
 implemented. Read `docs/architecture.md` before changing playback or native boundaries.
 
 **Current visual authority:** [`design-system.md`](design-system.md). The owner has
-replaced the original mockup's coral/hero-card styling with quiet smoked-glass desktop
-chrome and Material 3 album-adaptive accents. Preserve the composition, not the old
-palette, oversized rounding, greeting, or narration. Design remains in progress.
+refined the direction to warm grays, coral/orange-red accents, and the local-time
+greeting, with the quieter toolbar, compact modules, and bottom Diagnostics retained.
+Remove extra narration and badges, not warmth or personality. Design remains in progress.
 
 ## Platform priority
 
@@ -64,7 +64,8 @@ claim that an image asset has been saved or substitute an invented screenshot.
 
 - Compact source toolbar: "Paste YouTube URL…", inline Resolve, and Open file icon.
   Text search is future scope; do not label the current URL resolver as search.
-- No conversational greeting, hero tagline, or development-status badge.
+- Keep the local-time “Good morning / afternoon / evening” greeting.
+  No hero tagline or development-status badge.
 - Source filters: **All**, **YT Music**, and **Local**.
 - Continue Listening card with artwork, playlist/track context, progress, and play action.
 - Playlist/mix card row, labeled "Mixes for you" in the reference.
@@ -86,9 +87,10 @@ playback controls; decide its behavior deliberately rather than silently omittin
 
 ## Visual language
 
-- Obsidian `#0F0F12` background, `#16161A` elevated surfaces, white/7% hairline borders.
+- Warm charcoal `#1B1B1F` background, `#28272E` elevated surfaces, white/7% hairline borders.
 - White primary text with muted secondary text.
-- Primary accents come from actual artwork via Material 3 Tonal Spot; silver/ice fallback.
+- Coral/orange-red `#FF664D` primary accent, independent of album art; warm gray surfaces.
+  Automatic Material 3 theming is not active in the current design.
 - Restrained spacing, native system typography, one small functional label per module.
 - Square artwork with crisp 8px corners in Now Playing; no playback-state badge or footer notes.
 - Runtime/toolchain status stays at the bottom edge; testing tools live in Diagnostics.

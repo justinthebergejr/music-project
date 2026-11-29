@@ -6,6 +6,8 @@
  * nothing else.
  */
 
+import { CORAL_PALETTE } from '../theme/tokens';
+
 const MIN_HZ = 30;
 const MAX_HZ = 16000;
 const BAR_COUNT = 72;
@@ -16,7 +18,7 @@ export class CanvasVisualizer {
   private readonly resizeObserver: ResizeObserver;
   private raf = 0;
   private disposed = false;
-  private accent = '#bdc7d3';
+  private accent = CORAL_PALETTE.accent;
   private playing = false;
   private width = 0;
   private height = 0;

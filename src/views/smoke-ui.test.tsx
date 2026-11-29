@@ -21,6 +21,7 @@ describe('smoke-test product baseline', () => {
     expect(html).toContain('href="#main-content"');
     expect(html).toContain('aria-label="Now Playing"');
     expect(html).toContain('href="#equalizer"');
+    expect(html).toContain('--accent:#ff664d');
   });
 
   it('shows an honest empty state instead of fabricated history or account access', () => {
