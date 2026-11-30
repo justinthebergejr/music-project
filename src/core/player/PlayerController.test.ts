@@ -114,6 +114,31 @@ afterEach(() => {
 });
 
 describe('PlayerController', () => {
+  it('plays repeated collection occurrences at the selected queue index', async () => {
+    const engine = fakeEngine();
+    const controller = new PlayerController({
+      engine: engineArg(engine), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    const first = makeTrack('yt:a');
+    const second = makeTrack('yt:b');
+    const queue = [first, second, first];
+    await controller.playQueue(queue, 2);
+    expect(controller.getSnapshot().index).toBe(2);
+    await controller.previous();
+    expect(controller.getSnapshot().index).toBe(1);
+    await controller.next();
+    expect(controller.getSnapshot().index).toBe(2);
+    controller.setRepeat('all');
+    await controller.next();
+    expect(controller.getSnapshot().index).toBe(0);
+    expect(engine.attach).toHaveBeenCalledTimes(1);
+    const calls = audio().playCalls;
+    await controller.playQueue(queue, -1);
+    await controller.playQueue(queue, 10);
+    await controller.playQueue(queue, 0.5);
+    expect(audio().playCalls).toBe(calls);
+    controller.dispose();
+  });
   it('reuses one element and one engine attachment across three track switches', async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({

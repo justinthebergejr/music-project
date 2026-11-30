@@ -62,6 +62,11 @@ compromised local user account, and multi-user isolation.
 
 ## Planned account boundary — research only
 
+The later browse prototype adds public Music `search`/`browse` requests, **not an
+account boundary**. `music.rs` constrains endpoints, IDs, request concurrency/time,
+response sizes and error output. Its frontend uses normalized metadata and the existing
+player. No credentials are accepted or forwarded. See `music-browse-review.md`.
+
 The [account research](youtube-account-research.md) introduces a proposed threat surface,
 not implemented authentication. No credentials have been collected or native secret
 store integrated by that phase.

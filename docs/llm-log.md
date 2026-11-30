@@ -458,3 +458,20 @@ copying upstream security defaults.
 **Verification:** source inspection only, with pinned citations in
 `unofficial-music-feasibility.md`. No upstream app was executed, no secrets were
 collected, and no authenticated functionality or native acceptance is claimed.
+
+## 23. Real Music pages broke optimistic parser assumptions
+
+**Context:** implementing the approved public-browse vertical slice before handling
+account credentials.
+
+**Failures found:** global continuation-token discovery followed a playlist's unrelated
+section cursor. After fixing that, a large public playlist still failed because the
+upstream rich model required an artist/channel browse ID absent from one row.
+
+**Response:** scope cursors to result shelves. Normalize playlist rows using only the
+fields Malice needs, without inventing IDs or dropping duplicate/unavailable entries.
+Preserve queue occurrence indices rather than searching only by video ID.
+
+**Verification:** synthetic boundary/normalization tests, frontend sequence/retry tests,
+duplicate queue regression and live public search/album/playlist checks, including a
+100 + 100-track playlist. No authenticated, real-audio or macOS evidence is implied.

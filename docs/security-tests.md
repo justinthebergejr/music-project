@@ -46,6 +46,12 @@ The boundary rule can be re-proved in one command: add
 
 ## Known gaps to close before the write-up
 
+The public Music browse prototype has boundary tests for input/cursor/body limits,
+result-shelf continuation selection, unavailable/duplicate playlist rows, safe artwork,
+frontend stale-response rejection and queue occurrence selection. Its HTTP commands
+accept no credentials or arbitrary URLs. Live public reads are recorded separately in
+`music-browse-review.md`; they do not validate authenticated endpoints or native audio.
+
 Account support is still **unimplemented**. Its proposed controls and cross-platform
 acceptance matrix are in [`youtube-account-research.md`](youtube-account-research.md):
 Desktop PKCE/system browser, callback state/replay checks, native token storage, no

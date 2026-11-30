@@ -7,6 +7,7 @@ mod library_fs;
 mod media_cache;
 mod media_server;
 mod sidecar;
+mod music;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -45,6 +46,18 @@ async fn artwork_read(url: String) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
         artwork::read_image(&url).map(tauri::ipc::Response::new)
     }).await.map_err(|_| "Artwork task failed".to_string())?
+}
+
+#[tauri::command]
+async fn music_search(query: String, kind: music::SearchKind, continuation: Option<String>) -> Result<music::Page, String> {
+    tauri::async_runtime::spawn_blocking(move || music::search(&query, kind, continuation.as_deref()))
+        .await.map_err(|_| "Music task failed".to_string())?
+}
+
+#[tauri::command]
+async fn music_collection(id: String, kind: music::CollectionKind, continuation: Option<String>) -> Result<music::Page, String> {
+    tauri::async_runtime::spawn_blocking(move || music::collection(&id, kind, continuation.as_deref()))
+        .await.map_err(|_| "Music task failed".to_string())?
 }
 
 /// Resolve a path the user just picked in a native dialog to a loopback URL.
@@ -322,6 +335,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            music_search,
+            music_collection,
             artwork_read,
             register_local_file,
             canonicalize_local_file,

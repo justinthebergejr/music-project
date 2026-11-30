@@ -136,6 +136,32 @@ input[type='range']:disabled { cursor: default; opacity: 0.35; }
 .workspace { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; overflow: auto; padding: 14px 24px 24px; }
 .greeting { margin: 2px 0 25px; font-size: clamp(27px, 3vw, 38px); line-height: 1.2; font-weight: 650; letter-spacing: -0.035em; }
 .audio-panels { display: flex; flex-direction: column; gap: 18px; }
+.music-browser { margin-bottom: 18px; scroll-margin-top: 14px; }
+.music-browser h2 { overflow-wrap: anywhere; }
+.music-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.music-actions button, .music-filters button { font-size: 11px; }
+.music-search { display: flex; gap: 8px; margin: 16px 0 10px; }
+.music-search input {
+  flex: 1; width: 0; padding: 8px 10px; background: var(--bg);
+  border: 1px solid var(--hairline); border-radius: 6px;
+}
+.music-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.music-filters [aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
+.music-status { margin-top: 10px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.music-status:empty { margin: 0; }
+.music-results { list-style: none; padding: 0; margin: 12px 0; max-height: 340px; overflow: auto; }
+.music-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  text-align: left; padding: 8px 4px; border: 0; border-radius: 6px;
+}
+.music-row:disabled { opacity: 0.55; }
+.music-thumbnail { flex: 0 0 38px; height: 38px; border-radius: 6px; overflow: hidden; background: var(--bg); }
+.music-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.music-thumbnail img[hidden] { display: none; }
+.music-meta { flex: 1; min-width: 0; }
+.music-meta > span, .music-meta small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-meta small { color: var(--muted); margin-top: 4px; font-size: 11px; }
+.music-duration { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .panel {
   min-width: 0;
   padding: 18px 20px;
@@ -277,6 +303,9 @@ input[type='range']:disabled { cursor: default; opacity: 0.35; }
 .check-detail { margin-top: 2px; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 .log-panel pre { color: var(--muted); font-family: ui-monospace, 'Cascadia Code', monospace; font-size: 10px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diagnostics-error { font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.license-notices { margin-top: 18px; }
+.license-notices summary { cursor: pointer; }
+.license-notices pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; line-height: 1.6; }
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-thumb { background: #ffffff16; border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }

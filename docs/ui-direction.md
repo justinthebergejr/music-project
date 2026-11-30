@@ -66,7 +66,8 @@ claim that an image asset has been saved or substitute an invented screenshot.
 ### Main dashboard
 
 - Compact source toolbar: "Paste YouTube URL…", inline Resolve, and Open file icon.
-  Text search is future scope; do not label the current URL resolver as search.
+  The separate Music module now provides text search in the browse prototype; do not
+  relabel the URL resolver as search. Account access remains unimplemented.
 - Keep the local-time “Good morning / afternoon / evening” greeting.
   No hero tagline or development-status badge.
 - Source filters: **All**, **YT Music**, and **Local**.
