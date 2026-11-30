@@ -58,6 +58,10 @@ claim that an image asset has been saved or substitute an invented screenshot.
 
 ### Left navigation rail
 
+- **Future reference:** the owner likes Liner Music Client's left sidebar. Review it
+  with the owner when refining navigation; this is inspiration, not approval to
+  redesign the sidebar now. No screenshot or specific interaction details have been
+  captured yet. Preserve Malice's shared warm-gray/coral styling.
 - Malice "M" logo at the top.
 - Home and Library navigation with a clear active state.
 - A bottom profile/settings entry that can expose the planned YouTube Music connection.

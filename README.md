@@ -15,6 +15,9 @@ tested, and hardened rather than accepted. That evidence lives in
 
 ## Product direction for contributors and LLMs
 
+Start with [`docs/handoff.md`](docs/handoff.md) for the current branch, owner decisions,
+acceptance evidence and next-session stopping point.
+
 Read [`docs/ui-direction.md`](docs/ui-direction.md) before implementing UI features.
 Follow [`docs/design-system.md`](docs/design-system.md) for all new UI: warm grays,
 coral/orange-red accents, a local-time greeting, hairline borders, and short functional
