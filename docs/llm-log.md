@@ -418,3 +418,23 @@ Keep the actual animation loop outside React.
 
 **Regression test:** paused renderer makes one continuous `fillRect`, never samples
 the analyser, uses the supplied accent, and tears down its animation loop.
+
+## 21. “Add OAuth” would not authenticate the existing player
+
+**Context:** researching the next account-integration phase before implementation.
+
+**Design error avoided:** treating Google sign-in, Music library access, and yt-dlp
+playback authorization as one feature. The official API exposes a narrower account
+data surface; the unofficial library's documented auth flow is different, and yt-dlp
+explicitly documents that YouTube OAuth login no longer works.
+
+**How found:** reviewed the official OAuth/Data API/player policies and the current
+ytmusicapi/yt-dlp maintainer documentation, rather than assuming an access token could
+be forwarded to the sidecar.
+
+**Response:** documented a capability matrix, policy/playback blocker, native-secret
+storage/state proposal, and owner decision gate in `youtube-account-research.md`.
+No credentials were collected and no authentication code was added.
+
+**Verification:** source-based research only. No authenticated or credential-store test
+is claimed; actual token handling and both-platform acceptance remain future work.

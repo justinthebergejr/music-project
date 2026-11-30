@@ -59,3 +59,33 @@ user → webview (React, renders third-party text)
 
 DRM circumvention, piracy of paid content, defending against a compromised OS or a
 compromised local user account, and multi-user isolation.
+
+## Planned account boundary — research only
+
+The [account research](youtube-account-research.md) introduces a proposed threat surface,
+not implemented authentication. No credentials have been collected or native secret
+store integrated by that phase.
+
+Additional assets would include OAuth refresh/access tokens, private playlist metadata,
+account/channel identifiers, and pending PKCE/state secrets. Proposed boundaries:
+
+- External system browser for Google consent; no embedded login/cookie interception.
+- Rust owns token exchange, refresh, scope checks, and a short-lived dedicated loopback
+  callback. The media server must not become an OAuth callback or token delivery route.
+- Native Credential Manager / macOS Keychain hold refresh tokens; React receives
+  sanitized status/data, never secrets or arbitrary authenticated-fetch capability.
+- yt-dlp must not receive API tokens, cookies, or account secrets by implication.
+  Listing account metadata is not authorization to extract/cache its audiovisual content.
+- Account disconnect cancels pending work, revokes when possible, deletes credentials
+  and account-scoped cache, but preserves user-owned local files/playlists. Cleanup
+  failures must not appear as success.
+
+Required future tests include callback spoofing/replay, late refresh after disconnect,
+partial grant, provider quota failures versus revocation, account-switch data leakage,
+native store denial/deletion failure, and log redaction on both OSes. OS stores do not
+protect secrets from a compromised machine or all same-user malware. The current
+OneDrive-backed workspace must never become a plaintext credential-store substitute.
+
+Account implementation remains gated on a product/policy decision: official API
+restrictions conflict with the existing cached-audio/Web Audio approach; adding OAuth
+does not resolve that conflict.

@@ -46,6 +46,13 @@ The boundary rule can be re-proved in one command: add
 
 ## Known gaps to close before the write-up
 
+Account support is still **unimplemented**. Its proposed controls and cross-platform
+acceptance matrix are in [`youtube-account-research.md`](youtube-account-research.md):
+Desktop PKCE/system browser, callback state/replay checks, native token storage, no
+secret IPC/sidecar exposure, single-flight refresh, disconnect cleanup, provider-policy
+review, and capability-specific labels. These are requirements, **not passing tests**.
+Do not mark account integration secure based on the existing media-server tests.
+
 1. Actions are pinned to tags, not commit SHAs (`build.yml`). S9 is incomplete until fixed.
 2. `capabilities/default.json` will need scoping as plugins are added — review every
    addition, do not accept a generated default.

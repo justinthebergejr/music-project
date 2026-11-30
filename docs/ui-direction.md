@@ -26,8 +26,11 @@ of source.
 
 YouTube Music sign-in is **planned, not implemented**. The existing yt-dlp URL resolver
 does not authenticate a user or provide access to their account library or playlists.
-Before implementation, investigate supported authentication/integration options,
-service terms, and what library/playlist access and playback are actually possible.
+The [account research](youtube-account-research.md) records supported versus unofficial
+options, capability limits, proposed states, and secure native-storage requirements.
+It found that official OAuth/data access does not solve full Music library parity or
+authenticate the current extraction pipeline. Route/scope approval is required before
+implementation; provider claims are not verified account integration in Malice.
 Confirm the intended account capabilities with the owners rather than assuming full
 YouTube Music parity. Do not promise an official integration or guaranteed feasibility.
 

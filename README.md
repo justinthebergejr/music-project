@@ -9,7 +9,7 @@ working demo, the write-up, and the evidence that LLM output was specified, revi
 tested, and hardened rather than accepted. That evidence lives in
 [`docs/llm-log.md`](docs/llm-log.md).
 
-> **Status: Priority 1 — smoke-test UI foundation.** The playback and data spine is implemented and verified at the code
+> **Status: account-integration research.** The playback and data spine is implemented and verified at the code
 > level. Windows and macOS are equally important; hands-on acceptance remains incomplete. The UI
 > in this repository is still a diagnostic harness — the product shell comes next.
 
@@ -30,9 +30,11 @@ Visual design remains **in progress**, including after this refinement.
 **Source priority:** the intended experience supports either a local library with
 playlists or signing into YouTube Music. YouTube Music account integration is a
 priority; local-file enhancements are lower priority. Sign-in/account library access
-is **not implemented** by the current yt-dlp resolver. Authentication options, service
-restrictions, account capabilities, and secure credential handling must be investigated
-before implementation; see the UI brief.
+is **not implemented** by the current yt-dlp resolver. The
+[`account research`](docs/youtube-account-research.md) compares official Desktop OAuth
+and unofficial Music clients, records feature limits, connection states, and native
+credential-storage requirements. Account metadata access and authenticated playback
+are separate problems; implementation awaits an explicit route/scope decision.
 
 ## Status
 
@@ -55,6 +57,10 @@ before implementation; see the UI brief.
       prefers square YouTube Music cover art, then the extractor thumbnail as a fallback.
 - [x] **Tests.** 64 Vitest + 31 Rust (2 network tests ignored in the default run;
       the cover-metadata network test also passes when run explicitly).
+- [x] **Account research documented.** Capability matrix, auth options, proposed states,
+      Windows/macOS secret-storage design, sources, and Trello handoff.
+- [ ] Account route/scope approval and implementation — official playlist metadata is
+      not full YouTube Music library access or permission for audio extraction.
 - [ ] Search (URL paste only today)
 - [ ] Product UI: nav rail, playlist view, right-side Now Playing panel, album-art theming
 - [ ] Lyrics: LRCLIB line-sync, word-level TTML
