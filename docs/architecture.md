@@ -18,8 +18,10 @@ Why, concretely:
 
 Consequence: **cache-then-play.** `resolve_track` lets yt-dlp download into the app
 cache, then the webview plays a local URL. This gives native seeking, immune-to-expiry
-playback, a working analyser, and a free offline demo backup. Cost: a 1–2 s buffer on
-first play of a track.
+playback, a working analyser, and a free offline demo backup. Cost: the first play
+waits for extraction and the complete download; several seconds can occur. Browse
+playback skips unused cover enrichment. Valid warm sources survive cache maintenance;
+only successfully evicted files have their playback URLs invalidated.
 
 ## Layers
 

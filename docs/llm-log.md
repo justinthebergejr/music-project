@@ -475,3 +475,22 @@ Preserve queue occurrence indices rather than searching only by video ID.
 **Verification:** synthetic boundary/normalization tests, frontend sequence/retry tests,
 duplicate queue regression and live public search/album/playlist checks, including a
 100 + 100-track playlist. No authenticated, real-audio or macOS evidence is implied.
+
+## 24. Album search and cache invalidation failed real acceptance
+
+**Context:** the owner reported album lookup errors and roughly three-second playback
+startup after trying the native prototype.
+
+**How found:** expanded live coverage beyond the original album. “Frank Ocean Blonde”
+reproduced a whole-page parse failure from a result missing subtitle metadata. A trace
+through playback also found unused cover enrichment on the critical path and cache
+maintenance invalidating URLs for files it had not actually evicted.
+
+**Response:** normalize optional album-search fields; keep addressability validation.
+Skip cover enrichment for browse playback, preserve still-cached loopback sources and
+report exact native deletions. Add media/cover phase timings without exposing raw
+provider responses. Do not claim the complete-download architecture now streams.
+
+**Verification:** regression tests plus public live tests covering six album queries,
+11 album opens and existing search/playlist pagination. No measured real-audio startup
+improvement or macOS acceptance is claimed; cold downloads remain a known delay.

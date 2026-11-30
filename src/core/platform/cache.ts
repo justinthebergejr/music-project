@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { retainResolvedSources } from './media';
+import { forgetResolvedSources, retainResolvedSources } from './media';
 
 /** One visible place for the policy; Rust receives the value instead of hardcoding it. */
 export const DEFAULT_CACHE_CAP_BYTES = 500 * 1024 * 1024;
@@ -17,12 +17,12 @@ export function cacheStats(capBytes: number = DEFAULT_CACHE_CAP_BYTES): Promise<
 /**
  * Evict oldest cached media until under the cap, protecting `keepPaths`.
  *
- * After the walk, drop resolved-source URLs that were not protected: their files may
- * have been deleted, and a stale id would 404. The currently playing track's path is in
- * `keepPaths`, so its URL survives for pause/resume and seeking.
+ * Rust reports successful deletions. Keep still-cached sources warm so revisiting
+ * a song does not launch yt-dlp for a file and loopback URL that are already usable.
  */
 export async function cacheEvict(capBytes: number, keepPaths: string[]): Promise<CacheStats> {
-  const stats = await invoke<CacheStats>('cache_evict', { capBytes, keepPaths });
-  retainResolvedSources(keepPaths);
+  const stats = await invoke<CacheStats & { evictedPaths?: string[] }>('cache_evict', { capBytes, keepPaths });
+  if (Array.isArray(stats.evictedPaths)) forgetResolvedSources(stats.evictedPaths);
+  else retainResolvedSources(keepPaths); // Conservative compatibility with an older native binary.
   return stats;
 }

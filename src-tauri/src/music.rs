@@ -60,11 +60,7 @@ pub(crate) fn search(query: &str, kind: SearchKind, continuation: Option<&str>) 
         }
         SearchKind::Albums => {
             let q = SearchQuery::new_filtered(query, AlbumsFilter);
-            let (albums, cursor) = page(&q, continuation)?;
-            finish(albums.into_iter().map(|a| Item {
-                id: a.album_id.get_raw().into(), kind: "album", title: a.title, artist: a.artist,
-                album: None, duration_sec: 0, art_url: artwork(&a.thumbnails), available: true,
-            }).collect(), cursor)
+            album_search_page(&request(&q, continuation)?)
         }
         SearchKind::Playlists => {
             let q = SearchQuery::new_filtered(query, PlaylistsFilter);
@@ -216,6 +212,61 @@ fn finish(items: Vec<Item>, continuation: Option<String>) -> Result<Page, String
 
 fn artwork(images: &[Thumbnail]) -> Option<String> {
     images.iter().rev().find_map(|image| crate::artwork::safe_artwork_url(&image.url))
+}
+
+/// Search rows sometimes omit artist/year/type subtitles. Those are presentation
+/// metadata, not a reason to reject an otherwise addressable album or the whole page.
+fn album_search_page(raw: &str) -> Result<Page, String> {
+    let json: serde_json::Value = serde_json::from_str(raw).map_err(|_| "Invalid Music response")?;
+    let shelf = find_key(&json, "musicShelfRenderer")
+        .or_else(|| find_key(&json, "musicShelfContinuation")).ok_or("Music response changed")?;
+    let rows = shelf.get("contents").and_then(|v| v.as_array()).ok_or("Music response changed")?;
+    if rows.len() > MAX_ITEMS + 1 { return Err("Music page too large".into()); }
+    let mut items = Vec::new();
+    for row in rows {
+        let (row, title_path, subtitle_path) = if let Some(row) = row.get("musicResponsiveListItemRenderer") {
+            (row, "/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text",
+                "/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text")
+        } else if let Some(row) = row.get("musicTwoRowItemRenderer") {
+            (row, "/title", "/subtitle")
+        } else { continue; };
+        let title = text(row.pointer(title_path));
+        let id = row.pointer("/navigationEndpoint/browseEndpoint/browseId")
+            .or_else(|| row.pointer(&format!("{title_path}/runs/0/navigationEndpoint/browseEndpoint/browseId")))
+            .and_then(|v| v.as_str()).ok_or("Music album has no ID")?;
+        validate_collection(id, CollectionKind::Album)?;
+        if title.is_empty() { return Err("Music album has no title".into()); }
+        items.push(Item {
+            id: id.into(), kind: "album", title, artist: album_artist(row.pointer(subtitle_path)),
+            album: None, duration_sec: 0,
+            art_url: row.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+                .or_else(|| row.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"))
+                .and_then(|v| v.as_array()).and_then(|images| images.iter().rev().find_map(|image| {
+                    image.get("url").and_then(|v| v.as_str()).and_then(crate::artwork::safe_artwork_url)
+                })),
+            available: row.get("musicItemRendererDisplayPolicy").and_then(|v| v.as_str())
+                != Some("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"),
+        });
+    }
+    finish(items, result_continuation(&json, "search"))
+}
+
+fn album_artist(subtitle: Option<&serde_json::Value>) -> String {
+    let linked = subtitle.and_then(|v| v.get("runs")).and_then(|v| v.as_array()).map(|runs| {
+        runs.iter().filter(|run| run.pointer("/navigationEndpoint/browseEndpoint/browseId")
+            .and_then(|v| v.as_str()).is_some_and(|id| id.starts_with("UC")))
+            .filter_map(|run| run.get("text").and_then(|v| v.as_str())).collect::<Vec<_>>().join(", ")
+    }).unwrap_or_default();
+    if !linked.is_empty() { return linked; }
+    let subtitle = text(subtitle);
+    let mut parts: Vec<_> = subtitle.split(" • ").filter(|part| !part.trim().is_empty()).collect();
+    if parts.first().is_some_and(|part| matches!(*part, "Album" | "Single" | "EP" | "Compilation")) {
+        parts.remove(0);
+    }
+    if parts.last().is_some_and(|part| part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit())) {
+        parts.pop();
+    }
+    parts.join(" • ")
 }
 
 /// A playlist can contain plain-text channel names with no channel ID. The upstream
@@ -377,6 +428,29 @@ mod tests {
         assert!(playlist_page(r#"{"unexpected": []}"#).is_err());
     }
     #[test]
+    fn album_search_does_not_require_subtitle_year_or_category() {
+        let make_row = |id: &str| serde_json::json!({"musicResponsiveListItemRenderer": {
+            "navigationEndpoint": {"browseEndpoint": {"browseId": id}},
+            "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "An album"}]}}}]
+        }});
+        let mut complete = make_row("MPREb_complete");
+        complete["musicResponsiveListItemRenderer"]["flexColumns"].as_array_mut().unwrap()
+            .push(serde_json::json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                {"text": "Album"}, {"text": " • "}, {"text": "Artist"}, {"text": " • "}, {"text": "2026"}
+            ]}}}));
+        let json = serde_json::json!({"musicShelfRenderer": {"contents": [complete, make_row("MPREb_no_subtitle")]}});
+        let page = album_search_page(&json.to_string()).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.items[0].artist, "Artist");
+        assert!(page.items[1].artist.is_empty());
+        assert!(page.items[1].available);
+        assert!(page.items[1].art_url.is_none());
+        assert!(album_search_page(r#"{"unexpected": []}"#).is_err());
+        assert!(album_search_page(&serde_json::json!({"musicShelfRenderer": {"contents": [
+            make_row("https://evil.test")
+        ]}}).to_string()).is_err());
+    }
+    #[test]
     #[ignore = "network: unofficial Music search and collection responses"]
     fn live_search_and_album() {
         let _serial = LIVE_TEST.lock().unwrap();
@@ -413,5 +487,32 @@ mod tests {
         assert!(!first.items.is_empty());
         assert!(!next.items.is_empty());
         eprintln!("Live playlist pages: {} + {} tracks", first.items.len(), next.items.len());
+    }
+
+    #[test]
+    #[ignore = "network: album search and detail variants"]
+    fn live_album_variants() {
+        let _serial = LIVE_TEST.lock().unwrap();
+        let mut failures = Vec::new();
+        let mut opened = 0;
+        for query in ["Frank Ocean Blonde", "Charli xcx brat", "Nirvana Nevermind",
+            "Two Door Cinema Club Tourist History", "The Strokes The New Abnormal",
+            "Daft Punk Random Access Memories"] {
+            match search(query, SearchKind::Albums, None) {
+                Ok(page) => {
+                    if page.items.is_empty() { failures.push(format!("{query}: no search results")); }
+                    for album in page.items.iter().take(2) {
+                        match collection(&album.id, CollectionKind::Album, None) {
+                            Ok(page) if !page.items.is_empty() => opened += 1,
+                            Ok(_) => failures.push(format!("{query}: empty album {}", album.id)),
+                            Err(error) => failures.push(format!("{query}: open {}: {error}", album.id)),
+                        }
+                    }
+                }
+                Err(error) => failures.push(format!("{query}: search: {error}")),
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        eprintln!("Live album coverage: 6 queries, {opened} album detail reads");
     }
 }

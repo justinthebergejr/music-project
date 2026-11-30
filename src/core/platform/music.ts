@@ -15,6 +15,7 @@ const SAFE_ERRORS = new Set([
   'Music response changed', 'Invalid Music response', 'Music response too large',
   'Music page too large', 'Invalid Music item', 'Music read failed', 'Music task failed',
   'Search must be 1–200 bytes', 'Invalid Music continuation', 'Invalid Music collection',
+  'Music album has no ID', 'Music album has no title',
 ]);
 async function musicInvoke(command: 'music_search' | 'music_collection', args: Record<string, unknown>): Promise<MusicPage> {
   try {

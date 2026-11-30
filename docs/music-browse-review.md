@@ -6,6 +6,36 @@
 starting a separate prototype branch without merging either branch. This is a stacked
 phase; the research PR remains separate and neither branch may be auto-merged.
 
+## Acceptance feedback follow-up
+
+The owner reported roughly three seconds before playback and **Music response
+changed** on album lookup. Corrections remain on this phase branch.
+
+- Reproduced the album-search failure with **Frank Ocean Blonde**: a later result
+  omitted subtitle metadata expected by the upstream album-search parser. Album search
+  now normalizes the fields we actually need; absent artist/year/category does not
+  reject an addressable album or the entire result set. Missing IDs/unknown response
+  shapes still fail explicitly. A synthetic regression covers the missing subtitle.
+- Browse playback now passes `includeArtwork: false` to `resolve_track`. It already has
+  metadata/artwork and never used the resolved cover, but previously waited for the
+  extra Music-cover request anyway. URL-paste resolution retains cover enrichment.
+- Cache eviction now returns **the exact successfully deleted paths**. The frontend
+  invalidates those sources only, instead of discarding all non-playing sources even
+  when the cache was below its limit. Replaying an unevicted source can reuse its
+  existing loopback URL without another yt-dlp invocation.
+- Native response/console timings separate media resolution from cover lookup. No
+  measured end-to-end speedup or instant first-play claim is made. **Cold tracks still
+  wait for yt-dlp startup/extraction and a complete download** under the current
+  cross-platform audio architecture. Streaming/prefetch is not implemented by this fix.
+- Follow-up checks: **83 frontend tests**, **38 Rust tests** (5 network tests ignored
+  by default), frontend build and lint passed. All **3 Music live-network tests passed**:
+  six album queries / 11 album-detail reads, song/search continuation, and a two-page
+  playlist with 100 + 100 rows. No credentials were used.
+- Updated Windows executable rebuild was blocked by **Access is denied** while the
+  previous `malice.exe` was running; it must be closed before replacement. No app
+  process was terminated automatically. Real native listening timings and macOS
+  verification remain outstanding.
+
 ## Execution choice
 
 Keep Tauri/React, use a Rust Music metadata adapter, and retain the existing yt-dlp
@@ -52,7 +82,9 @@ reviewed work; no Premium/restricted-content access is promised.
 
 ## Adapter and dependency boundaries
 
-`src-tauri/src/music.rs` uses upstream request builders and search/album parsers.
+`src-tauri/src/music.rs` uses upstream request builders, song/playlist search parsers
+and the album-detail parser. Album-search and playlist-row normalization are narrow
+app-owned adapters to tolerate optional metadata absent from real provider responses.
 HTTP stays in our own fixed-endpoint `ureq` transport:
 
 - Only `https://music.youtube.com/youtubei/v1/search` and `/browse`.
@@ -92,7 +124,7 @@ request can briefly report **Music request busy**; Retry is explicit and there i
 unbounded retry loop. Pagination failure retains loaded rows and retries the failed
 page. Queue playback is independent of browsing/cancellation.
 
-## Verification
+## Initial prototype verification
 
 Recorded on Windows; see the commit/PR handoff for final command results.
 

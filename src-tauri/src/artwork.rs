@@ -12,6 +12,13 @@ const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
 type Cache = HashMap<String, (Instant, Option<String>)>;
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
 
+/// Keep artwork enrichment lazy: browse playback already has artwork and must not
+/// spend up to the network timeout fetching a cover that its caller never reads.
+pub(crate) fn enrich_cover(existing: Option<String>, enabled: bool,
+    lookup: impl FnOnce() -> Option<String>) -> Option<String> {
+    if enabled { lookup().or(existing) } else { existing }
+}
+
 /// Narrow binary IPC source for palette sampling without remote canvas/CORS access.
 pub(crate) fn read_image(raw: &str) -> Result<Vec<u8>, String> {
     let url = safe_artwork_url(raw).ok_or("Unsupported artwork URL")?;
@@ -120,6 +127,14 @@ fn select_music_cover(metadata: &serde_json::Value, video_id: &str) -> Option<St
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn playback_can_skip_unused_cover_network_work() {
+        let original = Some("https://i.ytimg.com/cover".to_owned());
+        assert_eq!(enrich_cover(original.clone(), false, || panic!("must not fetch")), original);
+        assert_eq!(enrich_cover(original.clone(), true, || None), original);
+        assert_eq!(enrich_cover(original, true, || Some("music-cover".into())), Some("music-cover".into()));
+    }
 
     #[test]
     fn palette_images_are_bounded_and_cannot_be_html_or_svg() {

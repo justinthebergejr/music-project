@@ -38,6 +38,32 @@ struct ResolvedResponse {
     /// Canonical cache path. Used only to protect the file currently playing from LRU
     /// eviction; the webview still reads media through the loopback id, never this path.
     path: String,
+    resolve_ms: u64,
+    artwork_ms: u64,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CacheEvictionResponse {
+    #[serde(flatten)]
+    stats: media_cache::CacheStats,
+    evicted_paths: Vec<String>,
+}
+
+#[cfg(test)]
+mod response_tests {
+    #[test]
+    fn cache_eviction_reports_exact_deletions_without_changing_stats_fields() {
+        let response = super::CacheEvictionResponse {
+            stats: crate::media_cache::CacheStats { bytes: 100, files: 1, cap_bytes: 500 },
+            evicted_paths: vec!["removed.m4a".into()],
+        };
+        let json = serde_json::to_value(response).unwrap();
+        assert_eq!(json["capBytes"], 500);
+        assert_eq!(json["files"], 1);
+        assert_eq!(json["bytes"], 100);
+        assert_eq!(json["evictedPaths"], serde_json::json!(["removed.m4a"]));
+    }
 }
 
 /// Read only allowlisted, bounded artwork bytes for Material 3 palette sampling.
@@ -230,6 +256,7 @@ async fn resolve_track(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     url: String,
+    include_artwork: Option<bool>,
 ) -> Result<ResolvedResponse, String> {
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
@@ -240,9 +267,17 @@ async fn resolve_track(
             .app_data_dir()
             .map_err(|e| format!("no app data directory: {e}"))?;
         let bin = bootstrap::locate(&data_dir).ok_or("yt-dlp is not installed yet")?;
+        let started = std::time::Instant::now();
         let mut resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
+        let resolve_ms = started.elapsed().as_millis() as u64;
         // Artwork metadata is optional; its failure must never fail audio resolution.
-        resolved.art_url = artwork::music_cover(&resolved.video_id).or(resolved.art_url);
+        // Browse playback already has metadata/artwork and does not consume this
+        // command's artwork response. Do not block sound on an unused network lookup.
+        let started = std::time::Instant::now();
+        resolved.art_url = artwork::enrich_cover(resolved.art_url, include_artwork.unwrap_or(true),
+            || artwork::music_cover(&resolved.video_id));
+        let artwork_ms = started.elapsed().as_millis() as u64;
+        eprintln!("[resolve] media={resolve_ms}ms artwork={artwork_ms}ms");
         let id = media.register(PathBuf::from(&resolved.path));
         Ok(ResolvedResponse {
             url: media.url_for(&id),
@@ -253,6 +288,8 @@ async fn resolve_track(
             album: resolved.album,
             art_url: resolved.art_url,
             path: resolved.path,
+            resolve_ms,
+            artwork_ms,
         })
     })
     .await
@@ -287,7 +324,7 @@ async fn cache_evict(
     state: State<'_, AppState>,
     cap_bytes: u64,
     keep_paths: Vec<String>,
-) -> Result<media_cache::CacheStats, String> {
+) -> Result<CacheEvictionResponse, String> {
     let dir = state.cache_dir.clone();
     let media = state.media.clone();
     drop(state);
@@ -298,7 +335,8 @@ async fn cache_evict(
             evicted.push(path.to_path_buf());
         });
         media.forget_paths(&evicted);
-        stats
+        CacheEvictionResponse { stats,
+            evicted_paths: evicted.into_iter().map(|p| p.to_string_lossy().into_owned()).collect() }
     })
     .await
     .map_err(|e| format!("cache task failed: {e}"))
@@ -314,6 +352,9 @@ pub fn run() {
             eprintln!("[media] serving on 127.0.0.1:{}", media.port());
             let cache_dir = app.path().app_cache_dir()?.join("media");
             std::fs::create_dir_all(&cache_dir)?;
+            // Use the same spelling as resolved media paths (including Windows'
+            // extended path prefix), so exact eviction invalidation matches them.
+            let cache_dir = cache_dir.canonicalize()?;
             app.manage(AppState { media, cache_dir });
 
             // Install/repair the toolchain at launch, independent of the webview.
