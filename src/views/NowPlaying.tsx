@@ -1,6 +1,7 @@
 import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
 import { Icon } from './AppShell';
 import { TrackArtwork } from './TrackArtwork';
+import type { CSSProperties } from 'react';
 
 export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
@@ -20,15 +21,16 @@ export function NowPlaying({
   const repeatNext: RepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
   return (
     <div className="now-playing">
-      <div className="player-heading"><span>Now playing</span><span className="status-pill">{state}</span></div>
+      <div className="player-heading">Now Playing</div>
       <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
       <div className="player-meta">
-        <h2>{track?.title ?? 'Your next listen awaits'}</h2>
-        <p>{track?.artist ?? (loaded ? 'Artist unavailable' : 'Resolve a YouTube URL to get started.')}</p>
-        {loaded && <span className="source-label">{track.source === 'youtube' ? 'YouTube · URL playback' : 'Local file'}</span>}
+        <h2>{track?.title ?? 'No track'}</h2>
+        <p>{track?.artist ?? (loaded ? 'Unknown artist' : '—')}</p>
+        {loaded && <span className="source-label">{track.source === 'youtube' ? 'YouTube' : 'Local'}</span>}
       </div>
       <label className="sr-only" htmlFor="player-seek">Playback position</label>
-      <input id="player-seek" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}
+      <input id="player-seek" className="scrubber" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}
+        style={progressStyle(durationSec > 0 ? positionSec / durationSec : 0)}
         value={Math.max(0, Math.min(positionSec, Math.max(1, durationSec)))}
         disabled={!loaded || durationSec <= 0 || state === 'loading'}
         onChange={(event) => onSeek(Number(event.target.value))} />
@@ -43,12 +45,16 @@ export function NowPlaying({
           onClick={() => onRepeat(repeatNext)} disabled={!loaded}><Icon name="repeat" />{repeat === 'one' && <span className="repeat-one">1</span>}</button>
       </div>
       <label className="volume-label" htmlFor="player-volume">Volume <span>{Math.round(volume * 100)}%</span></label>
-      <input id="player-volume" type="range" min={0} max={1} step={0.01} value={volume}
+      <input id="player-volume" className="scrubber volume-slider" type="range" min={0} max={1} step={0.01} value={volume}
+        style={progressStyle(volume)}
         onChange={(event) => onVolume(Number(event.target.value))} />
       {error && <p className="playback-error" role="alert">{error.message}</p>}
-      <p className="player-footnote">Artwork prefers YouTube Music covers; video thumbnails are a fallback.<br />Account connection and lyrics come later.</p>
     </div>
   );
+}
+
+function progressStyle(fraction: number): CSSProperties {
+  return { '--progress': `${Math.max(0, Math.min(1, fraction)) * 100}%` } as CSSProperties;
 }
 
 function formatTime(seconds: number): string {

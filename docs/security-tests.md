@@ -27,6 +27,7 @@ steps recorded · **todo** = not done yet.
 | **S20** | **Playback concurrency: at most one Blob/object URL in flight, a stale resolve cannot start playback, object URLs are revoked on replace and dispose** | tested | `PlayerController.test.ts` concurrent + dispose cases |
 | **S21** | **Metadata JSON escaping, record size limit, safe image URLs, and image-error fallback** | tested; native CSP manual check pending | `sidecar::tests::*`, `artwork.test.ts`, `TrackArtwork.test.tsx`; only `i.ytimg.com`, `img.youtube.com`, `lh3.googleusercontent.com`, `yt3.googleusercontent.com` added to img-src |
 | **S22** | **Music cover lookup: fixed endpoint, validated video id, returned-id match, 3-second timeout, 1 MiB cap, bounded TTL cache, no redirects/credentials** | tested (selection/id/URL boundary + explicit live lookup); native image check pending | `artwork.rs`; `artwork::tests::*` |
+| **S23** | **Palette sampling: dedicated image-only IPC, exact HTTPS hosts, no redirects, 3-second timeout, 2 MiB cap, JPEG/PNG/WebP signatures; decode dimension limit and stale-load cleanup** | tested; native binary IPC acceptance pending | `artwork::tests::palette_images_are_bounded_and_cannot_be_html_or_svg`, explicit image-download test, `core/platform/artwork.test.ts`, `core/theme/artwork.test.ts`, `useArtworkPalette.test.tsx`; no CSP broadening |
 
 ## How to re-run the automated part
 

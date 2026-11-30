@@ -6,6 +6,8 @@
  * nothing else.
  */
 
+import { CORAL_PALETTE } from '../theme/tokens';
+
 const MIN_HZ = 30;
 const MAX_HZ = 16000;
 const BAR_COUNT = 72;
@@ -16,7 +18,8 @@ export class CanvasVisualizer {
   private readonly resizeObserver: ResizeObserver;
   private raf = 0;
   private disposed = false;
-  private accent = '#f25c3b';
+  private accent = CORAL_PALETTE.accent;
+  private playing = false;
   private width = 0;
   private height = 0;
 
@@ -37,6 +40,10 @@ export class CanvasVisualizer {
 
   setAccent(color: string) {
     this.accent = color;
+  }
+
+  setPlaying(playing: boolean) {
+    this.playing = playing;
   }
 
   start() {
@@ -70,20 +77,22 @@ export class CanvasVisualizer {
     const { ctx2d, width, height } = this;
     if (width <= 0 || height <= 0) return;
 
-    this.analyser.getByteFrequencyData(this.data);
     ctx2d.clearRect(0, 0, width, height);
+    if (this.playing) this.analyser.getByteFrequencyData(this.data);
+    if (!this.playing || !this.data.some((value) => value > 0)) {
+      ctx2d.fillStyle = this.accent;
+      ctx2d.globalAlpha = 0.18;
+      ctx2d.fillRect(0, height - 12, width, 1);
+      ctx2d.globalAlpha = 1;
+      return;
+    }
 
     const gap = 3;
     const barWidth = Math.max(1, (width - gap * (BAR_COUNT - 1)) / BAR_COUNT);
     const nyquist = this.context.sampleRate / 2;
     const ratio = MAX_HZ / MIN_HZ;
 
-    const gradient = ctx2d.createLinearGradient(0, height, 0, 0);
-    gradient.addColorStop(0, this.accent);
-    gradient.addColorStop(1, '#ffd8c9');
-
-    ctx2d.fillStyle = gradient;
-    ctx2d.globalAlpha = 0.92;
+    ctx2d.fillStyle = this.accent;
 
     for (let i = 0; i < BAR_COUNT; i += 1) {
       const t = i / (BAR_COUNT - 1);
@@ -91,9 +100,10 @@ export class CanvasVisualizer {
       const bin = Math.min(this.data.length - 1, Math.floor((hz / nyquist) * this.data.length));
       // sqrt lifts quiet bins so the low end does not dominate the whole frame
       const level = Math.sqrt(this.data[bin] / 255);
-      const barHeight = Math.max(2, level * height * 0.92);
+      const barHeight = Math.max(1, level * (height - 12) * 0.9);
+      ctx2d.globalAlpha = 0.22 + level * 0.68;
       const x = i * (barWidth + gap);
-      const y = height - barHeight;
+      const y = height - 12 - barHeight;
 
       if (typeof ctx2d.roundRect === 'function') {
         ctx2d.beginPath();

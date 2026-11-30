@@ -1,30 +1,41 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { CORAL_PALETTE, type ArtworkPalette } from '../core/theme/tokens';
 
 /** Shared product frame. Diagnostics are content, not a second application shell. */
-export function AppShell({ children, player }: { children: ReactNode; player: ReactNode }) {
+export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE }: {
+  children: ReactNode; player: ReactNode; toolbar?: ReactNode; status?: ReactNode;
+  palette?: ArtworkPalette;
+}) {
+  const style = {
+    '--accent': palette.accent, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft,
+  } as CSSProperties;
   return (
-    <div className="product-shell">
+    <div className="product-shell" style={style}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav-rail" aria-label="Main navigation">
         <a className="brand" href="#main-content" aria-label="Malice home">M</a>
-        <a className="rail-link" href="#source" aria-label="Playback home" title="Playback home">
+        <a className="rail-link" href="#source" aria-label="Playback home" title="Playback home" aria-current="page">
           <Icon name="home" />
         </a>
-        <a className="rail-link" href="#diagnostics" aria-label="Smoke-test diagnostics" title="Smoke-test diagnostics">
-          <Icon name="checks" />
+        <a className="rail-link" href="#equalizer" aria-label="Equalizer" title="Equalizer">
+          <Icon name="sliders" />
         </a>
-        <span className="rail-caption">P1</span>
       </nav>
+      <header className="toolbar" id="source">{toolbar}</header>
       <main className="workspace" id="main-content" tabIndex={-1}>{children}</main>
       <aside className="player-sidebar" aria-label="Now Playing">{player}</aside>
+      <footer className="status-bar">{status}</footer>
     </div>
   );
 }
 
-type IconName = 'home' | 'checks' | 'play' | 'pause' | 'previous' | 'next' | 'shuffle' | 'repeat';
+type IconName = 'home' | 'checks' | 'play' | 'pause' | 'previous' | 'next' | 'shuffle' | 'repeat' | 'folder' | 'sliders' | 'close';
 
 export function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
+    folder: <path d="M3 7V5h6l2 2h10v13H3zM8 13h8m-4-4v8" />,
+    sliders: <><path d="M6 3v7m0 5v6M12 3v2m0 5v11M18 3v12m0 5v1M3 10h6m0-5h6m0 10h6" /></>,
+    close: <path d="m6 6 12 12M6 18 18 6" />,
     home: <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z" />,
     checks: <><path d="m3 6 2 2 4-4M12 6h9M3 14l2 2 4-4M12 14h9M12 21h9" /></>,
     play: <path d="m8 4 12 8-12 8z" />,
