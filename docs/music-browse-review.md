@@ -37,6 +37,36 @@ changed** on album lookup. Corrections remain on this phase branch.
   Output: `src-tauri/target/release/malice.exe`. No app process was terminated
   automatically. Real native listening timings and macOS verification remain outstanding.
 
+## Artwork and rapid-switch acceptance fixes
+
+The owner reported blurry covers and “superseded by a newer play request” while
+switching tracks quickly.
+
+- The large player now requests **1200 × 1200** from recognized square
+  `lh3.googleusercontent.com` / `yt3.googleusercontent.com` resize URLs, keeping the
+  same image identity and existing format/crop flags. Search-list thumbnails remain
+  small. Unknown URLs, non-square images and query-signed URLs are not rewritten.
+  Failed large requests fall back to the original image, then the existing placeholder.
+- Native Music thumbnail selection uses declared pixel area, not array order. Unsafe
+  image hosts remain excluded; no CSP, app palette or audio-path changes were made.
+- A public Music-cover check returned an actual **1200 × 1200 JPEG** from a resize URL
+  originally declared as 544 × 544. The temporary image was removed. This checks
+  provider resize behavior, not every source cover's original detail or visual acceptance.
+- Superseded resolver/preparation completions now return without publishing any error
+  or mutating the newest snapshot—even while the newest track is still loading or has
+  genuinely failed. The old regression test wrongly required an abort error; it now
+  verifies that the newer snapshot stays untouched.
+- Repeat-one resume/play work now uses the same request-token guard. Late media events
+  from an old source are ignored while the new source is not ready. Genuine current
+  resolver/media failures remain errors, rather than hiding all aborted/error states.
+- Frontend build/lint and **87 frontend tests** passed. Default Rust suite:
+  **39 passed, 5 ignored**. All **3 explicit Music live checks passed** (six album
+  queries / 11 detail reads, song continuation and 100 + 100 playlist rows).
+  The updated Windows release rebuild **passed** after the owner closed Malice.
+  Output: `src-tauri/target/release/malice.exe`.
+- Manual rapid-switch listening, image quality at desktop display scaling, and macOS
+  verification remain outstanding. Visual design remains **in progress**.
+
 ## Execution choice
 
 Keep Tauri/React, use a Rust Music metadata adapter, and retain the existing yt-dlp

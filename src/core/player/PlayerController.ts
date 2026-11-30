@@ -91,6 +91,7 @@ export class PlayerController {
     if (this.disposed) return;
 
     const token = ++this.token;
+    this.sourceReady = false;
     this.abortPreparation();
     const preparation = new AbortController();
     this.preparation = preparation;
@@ -119,23 +120,23 @@ export class PlayerController {
     try {
       resolvedUrl = await this.resolveSource(track);
     } catch (error) {
-      if (!this.isCurrent(token)) return this.reportAborted(token);
+      if (!this.isCurrent(token)) return;
       this.fail('resolve', describe(error));
       return;
     }
-    if (!this.isCurrent(token)) return this.reportAborted(token);
+    if (!this.isCurrent(token)) return;
 
     let prepared: PreparedSource;
     try {
       prepared = await this.prepareSource(resolvedUrl, preparation.signal);
     } catch (error) {
-      if (!this.isCurrent(token) || preparation.signal.aborted) return this.reportAborted(token);
+      if (!this.isCurrent(token) || preparation.signal.aborted) return;
       this.fail('resolve', describe(error));
       return;
     }
     if (!this.isCurrent(token)) {
       if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
-      return this.reportAborted(token);
+      return;
     }
 
     try {
@@ -143,7 +144,7 @@ export class PlayerController {
     } catch (error) {
       if (!this.isCurrent(token)) {
         if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
-        return this.reportAborted(token);
+        return;
       }
       if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
       this.fail('unknown', `audio context could not start: ${describe(error)}`);
@@ -151,7 +152,7 @@ export class PlayerController {
     }
     if (!this.isCurrent(token)) {
       if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
-      return this.reportAborted(token);
+      return;
     }
 
     this.attachSource(prepared.src, prepared.objectUrl);
@@ -315,7 +316,7 @@ export class PlayerController {
   }
 
   private readonly onPlay = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady) return;
     this.state = 'playing';
     this.error = null;
     this.position = this.element.currentTime;
@@ -357,7 +358,7 @@ export class PlayerController {
   };
 
   private readonly onEnded = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady || this.state !== 'playing') return;
     this.state = 'ended';
     this.position = this.duration > 0 ? this.duration : this.element.currentTime;
     this.emit();
@@ -372,7 +373,7 @@ export class PlayerController {
   };
 
   private readonly onError = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady) return;
     const mediaError = this.element.error;
     const code: PlayerErrorCode =
       mediaError?.code === 1 ? 'aborted' : mediaError?.code === 3 ? 'decode' : 'unknown';
@@ -382,19 +383,22 @@ export class PlayerController {
 
   private async replayCurrent(): Promise<void> {
     if (this.disposed || !this.current) return;
+    const token = ++this.token;
     this.element.currentTime = 0;
     this.position = 0;
     this.state = 'loading';
     this.error = null;
     this.emit();
-    await this.startElement();
+    await this.startElement(token);
   }
 
-  private async startElement(): Promise<void> {
+  private async startElement(token: number): Promise<void> {
     try {
       await this.engine.resume();
+      if (!this.isCurrent(token)) return;
       await this.element.play();
     } catch (error) {
+      if (!this.isCurrent(token)) return;
       this.fail(isAbortError(error) ? 'aborted' : 'unknown', describe(error));
     }
   }
@@ -475,14 +479,6 @@ export class PlayerController {
 
   private isCurrent(token: number): boolean {
     return !this.disposed && token === this.token;
-  }
-
-  private reportAborted(token: number): void {
-    if (this.disposed || token === this.token) return;
-    // A newer request may already be playing. Do not paint an abort error over it.
-    if (this.state === 'playing' || this.state === 'paused') return;
-    this.error = { code: 'aborted', message: 'superseded by a newer play request' };
-    this.emit();
   }
 
   private fail(code: PlayerErrorCode, message: string): void {

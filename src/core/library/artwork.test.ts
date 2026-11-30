@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { safeArtworkUrl, YOUTUBE_ARTWORK_HOSTS } from './artwork';
+import { highResolutionArtworkUrl, safeArtworkUrl, YOUTUBE_ARTWORK_HOSTS } from './artwork';
 import config from '../../../src-tauri/tauri.conf.json';
 
 describe('artwork URL boundary', () => {
+  it('requests large player covers from recognized square Google resize URLs only', () => {
+    expect(highResolutionArtworkUrl('https://lh3.googleusercontent.com/cover=w60-h60-l90-rj'))
+      .toBe('https://lh3.googleusercontent.com/cover=w1200-h1200-l90-rj');
+    for (const url of [
+      'https://yt3.googleusercontent.com/cover=w1400-h1400-l90-rj',
+      'https://lh3.googleusercontent.com/cover=w120-h80-l90-rj',
+      'https://lh3.googleusercontent.com/cover=w60-h60?signature=keep',
+      'https://i.ytimg.com/vi/track/hqdefault.jpg',
+      'https://yt3.googleusercontent.com/unknown-cover',
+    ]) expect(highResolutionArtworkUrl(url)).toBe(url);
+    expect(highResolutionArtworkUrl('https://evil.test/cover=w60-h60')).toBeNull();
+    expect(highResolutionArtworkUrl('https://user:pw@lh3.googleusercontent.com/cover=w60-h60')).toBeNull();
+  });
   it('allows only exact HTTPS thumbnail hosts', () => {
     for (const host of YOUTUBE_ARTWORK_HOSTS) expect(safeArtworkUrl(`https://${host}/cover.jpg`)).toBe(`https://${host}/cover.jpg`);
     for (const value of [null, '', 'javascript:alert(1)', 'file:///music/cover.jpg',

@@ -211,7 +211,18 @@ fn finish(items: Vec<Item>, continuation: Option<String>) -> Result<Page, String
 }
 
 fn artwork(images: &[Thumbnail]) -> Option<String> {
-    images.iter().rev().find_map(|image| crate::artwork::safe_artwork_url(&image.url))
+    images.iter().filter_map(|image| crate::artwork::safe_artwork_url(&image.url)
+        .map(|url| (image.width.saturating_mul(image.height), url)))
+        .max_by_key(|(area, _)| *area).map(|(_, url)| url)
+}
+
+fn json_artwork(images: &serde_json::Value) -> Option<String> {
+    images.as_array()?.iter().filter_map(|image| {
+        let url = crate::artwork::safe_artwork_url(image.get("url")?.as_str()?)?;
+        let area = image.get("width").and_then(|v| v.as_u64()).unwrap_or(0)
+            .saturating_mul(image.get("height").and_then(|v| v.as_u64()).unwrap_or(0));
+        Some((area, url))
+    }).max_by_key(|(area, _)| *area).map(|(_, url)| url)
 }
 
 /// Search rows sometimes omit artist/year/type subtitles. Those are presentation
@@ -241,9 +252,7 @@ fn album_search_page(raw: &str) -> Result<Page, String> {
             album: None, duration_sec: 0,
             art_url: row.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
                 .or_else(|| row.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"))
-                .and_then(|v| v.as_array()).and_then(|images| images.iter().rev().find_map(|image| {
-                    image.get("url").and_then(|v| v.as_str()).and_then(crate::artwork::safe_artwork_url)
-                })),
+                .and_then(json_artwork),
             available: row.get("musicItemRendererDisplayPolicy").and_then(|v| v.as_str())
                 != Some("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"),
         });
@@ -292,9 +301,7 @@ fn playlist_page(raw: &str) -> Result<Page, String> {
             && !matches!(video_type, "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK" | "MUSIC_VIDEO_TYPE_PODCAST_EPISODE");
         let album = column(2);
         let art_url = row.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
-            .and_then(|v| v.as_array()).and_then(|images| images.iter().rev().find_map(|image| {
-                image.get("url").and_then(|v| v.as_str()).and_then(crate::artwork::safe_artwork_url)
-            }));
+            .and_then(json_artwork);
         items.push(Item { id, kind: "song", title: column(0), artist: column(1),
             album: if album.is_empty() { None } else { Some(album) },
             duration_sec: duration(&text(row.pointer("/fixedColumns/0/musicResponsiveListItemFixedColumnRenderer/text"))),
@@ -359,6 +366,17 @@ fn continuation(json: &serde_json::Value) -> Option<String> {
 mod tests {
     use super::*;
     static LIVE_TEST: Mutex<()> = Mutex::new(());
+    #[test]
+    fn artwork_uses_dimensions_not_provider_array_order() {
+        let images = [
+            Thumbnail { width: 544, height: 544, url: "https://lh3.googleusercontent.com/large".into() },
+            Thumbnail { width: 60, height: 60, url: "https://lh3.googleusercontent.com/tiny".into() },
+            Thumbnail { width: 4096, height: 4096, url: "https://evil.test/unsafe".into() },
+        ];
+        assert_eq!(artwork(&images).as_deref(), Some("https://lh3.googleusercontent.com/large"));
+        let json = serde_json::to_value(images).unwrap();
+        assert_eq!(json_artwork(&json).as_deref(), Some("https://lh3.googleusercontent.com/large"));
+    }
     #[test]
     fn rejects_urls_controls_and_oversized_inputs() {
         for q in ["", "  ", "a\nb", &"x".repeat(201)] { assert!(validate_search(q).is_err()); }

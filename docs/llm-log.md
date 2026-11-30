@@ -494,3 +494,23 @@ provider responses. Do not claim the complete-download architecture now streams.
 **Verification:** regression tests plus public live tests covering six album queries,
 11 album opens and existing search/playlist pagination. No measured real-audio startup
 improvement or macOS acceptance is claimed; cold downloads remain a known delay.
+
+## 25. A concurrency test codified the wrong visible behavior
+
+**Context:** the owner reported blurry covers and a superseded-request warning during
+rapid track switching.
+
+**Failure:** stale requests could write an aborted error while the latest request was
+loading; an existing test actually required that warning. Repeat-one's separate resume
+path also lacked a current-request guard. Meanwhile the player enlarged list-sized
+artwork and native code assumed the last thumbnail was the largest.
+
+**Response:** stale completion paths now return silently, and repeat work checks its
+request token before playing or reporting errors. Tests assert that old success/failure
+cannot replace a newer loading/error snapshot. Artwork is ranked by declared dimensions;
+only the large player's recognized square Google resize URLs request 1200-pixel covers,
+with original-image fallback and unchanged host restrictions.
+
+**Verification:** frontend/Rust regression tests and a public provider image decoded at
+1200 × 1200. No measured visual acceptance, native rapid-switch listening or macOS
+result is implied by those checks.
