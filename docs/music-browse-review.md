@@ -31,10 +31,11 @@ changed** on album lookup. Corrections remain on this phase branch.
   by default), frontend build and lint passed. All **3 Music live-network tests passed**:
   six album queries / 11 album-detail reads, song/search continuation, and a two-page
   playlist with 100 + 100 rows. No credentials were used.
-- Updated Windows executable rebuild was blocked by **Access is denied** while the
-  previous `malice.exe` was running; it must be closed before replacement. No app
-  process was terminated automatically. Real native listening timings and macOS
-  verification remain outstanding.
+- The initial Windows rebuild was blocked by **Access is denied** while the previous
+  executable was running. After the owner closed Malice, the updated release build
+  **passed** (`npm run tauri build -- --no-bundle`).
+  Output: `src-tauri/target/release/malice.exe`. No app process was terminated
+  automatically. Real native listening timings and macOS verification remain outstanding.
 
 ## Execution choice
 
