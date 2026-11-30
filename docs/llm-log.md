@@ -438,3 +438,23 @@ No credentials were collected and no authentication code was added.
 
 **Verification:** source-based research only. No authenticated or credential-store test
 is claimed; actual token handling and both-platform acceptance remain future work.
+
+## 22. Official API limitations are not an unofficial feasibility verdict
+
+**Context:** the owner chose further unofficial Music research and pointed to existing
+GitHub clients rather than accepting reduced official playlist functionality.
+
+**Correction:** inspected pinned Pear, Youtui/ytmapi-rs and Metrolist source. Pear
+attaches Web Audio to the provider page's media element; Youtui implements Rust Music
+library queries independently of its media downloaders. These are concrete technical
+precedents, despite the lack of an official full-feature Music API.
+
+**Response:** documented the custom-client versus remote-page-extension architectures,
+selected the Rust adapter/current-player combination as the leading investigation,
+and separated usable onboarding from library and playback verification. Recorded
+license, browser isolation, error-redaction and session-storage concerns rather than
+copying upstream security defaults.
+
+**Verification:** source inspection only, with pinned citations in
+`unofficial-music-feasibility.md`. No upstream app was executed, no secrets were
+collected, and no authenticated functionality or native acceptance is claimed.

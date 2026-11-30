@@ -35,6 +35,9 @@ is **not implemented** by the current yt-dlp resolver. The
 and unofficial Music clients, records feature limits, connection states, and native
 credential-storage requirements. Account metadata access and authenticated playback
 are separate problems; implementation awaits an explicit route/scope decision.
+The owners selected [further unofficial Music feasibility research](docs/unofficial-music-feasibility.md).
+Source inspection identifies a Rust InnerTube adapter plus the existing player as the
+leading architecture; usable sign-in and both-platform verification remain unproven.
 
 ## Status
 
