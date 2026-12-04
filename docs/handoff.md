@@ -1,6 +1,12 @@
 # Current handoff
 
-**Updated:** 2026-11-29
+**Updated:** 2026-12-03
+
+> **Latest:** `phase/youtube-sign-in` (stacked on the browse prototype) implements sign-in
+> step 1: an isolated Google sign-in window and an in-memory Music session in Rust. The owner
+> accepted the embedded-window approach. See [youtube-sign-in.md](youtube-sign-in.md) for the
+> plan, what was run, and the manual checklist. No native run has been done yet. The sections
+> below describe the earlier stopping point.
 
 ## Stopping point
 

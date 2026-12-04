@@ -13,16 +13,14 @@ beforeEach(() => {
 });
 
 describe('media resolution cache', () => {
-  it('does not wait for unused artwork when playing a browsed track', async () => {
+  it('plays browsed tracks through the streaming resolver by video id', async () => {
     const track: Track = { id: 'yt:browse-id01', title: 'Browse result', artist: null,
       album: null, durationSec: 100, artUrl: null, source: 'youtube', filePath: null, addedAt: 0 };
     mocks.invoke.mockResolvedValue({
       url: 'http://127.0.0.1/m/token/browse', path: '/cache/browse.m4a',
     });
     await resolveTrackSource(track);
-    expect(mocks.invoke).toHaveBeenCalledWith('resolve_track', {
-      url: 'https://www.youtube.com/watch?v=browse-id01', includeArtwork: false,
-    });
+    expect(mocks.invoke).toHaveBeenCalledWith('stream_track', { videoId: 'browse-id01' });
   });
 
   it('keeps warm playback URLs unless Rust reports that their file was actually deleted', async () => {
@@ -43,9 +41,7 @@ describe('media resolution cache', () => {
       url: 'http://127.0.0.1/m/token/refetched', path: '/cache/warm.m4a',
     });
     expect(await resolveTrackSource(track)).toBe('http://127.0.0.1/m/token/refetched');
-    expect(mocks.invoke).toHaveBeenLastCalledWith('resolve_track', {
-      url: 'https://www.youtube.com/watch?v=warmtrack01', includeArtwork: false,
-    });
+    expect(mocks.invoke).toHaveBeenLastCalledWith('stream_track', { videoId: 'warmtrack01' });
   });
   it('retains artist, album, and artwork in the Track returned by the resolver', async () => {
     mocks.invoke.mockResolvedValue({

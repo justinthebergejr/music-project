@@ -60,7 +60,16 @@ user → webview (React, renders third-party text)
 DRM circumvention, piracy of paid content, defending against a compromised OS or a
 compromised local user account, and multi-user isolation.
 
-## Planned account boundary — research only
+## Account sign-in boundary — implemented (step 1)
+
+**2026-12-03:** the owner accepted an embedded, isolated Google sign-in window (and a Safari
+user agent on macOS), which replaces the "external system browser" bullet below. See
+[youtube-sign-in.md](youtube-sign-in.md) for the implemented boundary. These still hold:
+session cookies stay in Rust, the sign-in page has no IPC, nothing reaches yt-dlp,
+there is no cookie paste, and there is no plaintext persistence. The research notes below
+are kept for history.
+
+## Planned account boundary — research only (superseded in part)
 
 The later browse prototype adds public Music `search`/`browse` requests, **not an
 account boundary**. `music.rs` constrains endpoints, IDs, request concurrency/time,

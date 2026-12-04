@@ -21,11 +21,29 @@ use std::thread;
 
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 
+use crate::stream::Growing;
+
+/// A finished file on disk, or one the stream downloader is still filling in.
+#[derive(Clone)]
+enum Entry {
+    File(PathBuf),
+    Growing(Arc<Growing>),
+}
+
+impl Entry {
+    fn path(&self) -> &PathBuf {
+        match self {
+            Entry::File(path) => path,
+            Entry::Growing(growing) => &growing.path,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct MediaServer {
     port: u16,
     token: String,
-    files: Arc<Mutex<HashMap<String, PathBuf>>>,
+    files: Arc<Mutex<HashMap<String, Entry>>>,
 }
 
 impl MediaServer {
@@ -56,21 +74,20 @@ impl MediaServer {
     pub fn register(&self, path: PathBuf) -> String {
         let mut files = self.files.lock().expect("media map poisoned");
 
-        // Idempotent: re-registering the same path reuses its id.
-        if let Some((id, _)) = files.iter().find(|(_, p)| **p == path) {
+        // Idempotent: re-registering the same path reuses its id (and replaces a
+        // finished download's growing entry with the plain file).
+        if let Some((id, entry)) = files.iter_mut().find(|(_, e)| *e.path() == path) {
+            *entry = Entry::File(path);
             return id.clone();
         }
+        insert(&mut files, Entry::File(path))
+    }
 
-        let mut raw = [0u8; 16];
-        if getrandom::fill(&mut raw).is_err() {
-            // Fall back to a deterministic-but-unique id; the token is still required.
-            let id = format!("{:x}", (path.as_os_str().len() as u128) << 64 | files.len() as u128);
-            files.insert(id.clone(), path);
-            return id;
-        }
-        let id = to_hex(&raw);
-        files.insert(id.clone(), path);
-        id
+    /// Register a file that is still downloading. Reads wait for missing bytes.
+    pub fn register_growing(&self, growing: Arc<Growing>) -> String {
+        let mut files = self.files.lock().expect("media map poisoned");
+        files.retain(|_, e| *e.path() != growing.path);
+        insert(&mut files, Entry::Growing(growing))
     }
 
     pub fn url_for(&self, id: &str) -> String {
@@ -86,7 +103,7 @@ impl MediaServer {
             return;
         }
         let mut files = self.files.lock().expect("media map poisoned");
-        files.retain(|_, registered| !paths.iter().any(|candidate| candidate == registered));
+        files.retain(|_, registered| !paths.iter().any(|candidate| candidate == registered.path()));
     }
 
     pub fn port(&self) -> u16 {
@@ -95,7 +112,15 @@ impl MediaServer {
 
     fn serve(&self, server: Server) {
         for request in server.incoming_requests() {
-            if let Err(err) = self.handle(request) {
+            // One thread per request: a read waiting on a still-downloading stream must
+            // not block seeks or the next track.
+            let worker = self.clone();
+            let spawned = thread::Builder::new().name("malice-media-req".into()).spawn(move || {
+                if let Err(err) = worker.handle(request) {
+                    eprintln!("[media] {err}");
+                }
+            });
+            if let Err(err) = spawned {
                 eprintln!("[media] {err}");
             }
         }
@@ -120,19 +145,24 @@ impl MediaServer {
             return respond(request, StatusCode(400), vec![]);
         }
 
-        let file_path = {
+        let entry = {
             let files = self.files.lock().expect("media map poisoned");
             match files.get(id) {
-                Some(p) => p.clone(),
+                Some(e) => e.clone(),
                 None => return respond(request, StatusCode(404), vec![]),
             }
         };
+        let file_path = entry.path().clone();
 
         let mut file = match File::open(&file_path) {
             Ok(f) => f,
             Err(_) => return respond(request, StatusCode(404), vec![]),
         };
-        let total = file.metadata()?.len();
+        // A growing file is pre-sized, but report the declared total explicitly.
+        let total = match &entry {
+            Entry::File(_) => file.metadata()?.len(),
+            Entry::Growing(growing) => growing.total,
+        };
 
         let range = request
             .headers()
@@ -174,10 +204,25 @@ impl MediaServer {
             return respond(request, status, headers);
         }
 
-        let body = file.take(len);
+        let body: Box<dyn Read + Send> = match &entry {
+            Entry::Growing(growing) if !growing.complete() => Box::new(growing.reader(start, len)?),
+            _ => Box::new(file.take(len)),
+        };
         let response = Response::new(status, headers, body, Some(len as usize), None);
         request.respond(response)
     }
+}
+
+fn insert(files: &mut HashMap<String, Entry>, entry: Entry) -> String {
+    let mut raw = [0u8; 16];
+    let id = if getrandom::fill(&mut raw).is_ok() {
+        to_hex(&raw)
+    } else {
+        // Fall back to a deterministic-but-unique id; the token is still required.
+        format!("{:x}", (entry.path().as_os_str().len() as u128) << 64 | files.len() as u128)
+    };
+    files.insert(id.clone(), entry);
+    id
 }
 
 /// `bytes=start-end`, `bytes=start-`, and suffix ranges are supported.

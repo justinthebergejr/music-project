@@ -5,10 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { MusicItem, MusicPage } from '../../core/music/types';
 import { useMusicBrowser } from './useMusicBrowser';
 
-const mocks = vi.hoisted(() => ({ search: vi.fn(), browse: vi.fn() }));
-vi.mock('../../core/platform/music', () => ({ searchMusic: mocks.search, browseMusic: mocks.browse }));
+const mocks = vi.hoisted(() => ({ search: vi.fn(), browse: vi.fn(), library: vi.fn() }));
+vi.mock('../../core/platform/music', () => ({
+  searchMusic: mocks.search, browseMusic: mocks.browse, libraryMusic: mocks.library,
+}));
 let hook: ReturnType<typeof useMusicBrowser>;
-function Harness() { hook = useMusicBrowser(); return null; }
+let connected = false;
+function Harness() { hook = useMusicBrowser(connected); return null; }
 const container = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 const item: MusicItem = { id: 'abcdefghijk', kind: 'song', title: 'Song', artist: 'Artist',
@@ -24,7 +27,7 @@ function deferred<T>() {
 }
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  mocks.search.mockReset(); mocks.browse.mockReset();
+  mocks.search.mockReset(); mocks.browse.mockReset(); mocks.library.mockReset(); connected = false;
   root = createRoot(container);
   await act(async () => root.render(<Harness />));
   await act(async () => hook.setQuery('Song'));
@@ -38,7 +41,7 @@ it('ignores a cancelled response and does not overwrite a newer search', async (
   await act(async () => { hook.cancel(); hook.setQuery('New'); });
   await act(async () => hook.search());
   await act(async () => old.resolve({ items: [], continuation: null }));
-  expect(hook.result?.query).toBe('New');
+  expect(hook.result?.source === 'search' && hook.result.query).toBe('New');
   expect(hook.page).toEqual(page);
   expect(hook.busy).toBe(false);
 });
@@ -76,4 +79,29 @@ it('retains loaded rows when pagination fails and allows retry', async () => {
   await act(async () => hook.retry());
   expect(hook.page?.items).toHaveLength(2);
   expect(hook.error).toBeNull();
+});
+
+it('loads library pages, opens artists as song searches and clears library on sign-out', async () => {
+  connected = true;
+  await act(async () => root.render(<Harness />));
+  const artist: MusicItem = { ...item, id: 'UCartist', kind: 'artist', title: 'AJR', artist: '1M subscribers' };
+  mocks.library.mockResolvedValueOnce({ items: [artist], continuation: 'more' })
+    .mockResolvedValueOnce({ items: [{ ...artist, id: 'UCother' }], continuation: null });
+  await act(async () => hook.library('artists'));
+  expect(mocks.library).toHaveBeenCalledWith('artists');
+  expect(hook.libraryKind).toBe('artists');
+  await act(async () => hook.loadMore());
+  expect(mocks.library).toHaveBeenLastCalledWith('artists', 'more');
+  expect(hook.page?.items.map((entry) => entry.id)).toEqual(['UCartist', 'UCother']);
+
+  mocks.search.mockResolvedValueOnce(page);
+  await act(async () => hook.open(artist));
+  expect(mocks.search).toHaveBeenCalledWith('AJR', 'songs');
+  expect(hook.libraryKind).toBeNull();
+
+  mocks.library.mockResolvedValueOnce({ items: [artist], continuation: null });
+  await act(async () => hook.library('playlists'));
+  connected = false;
+  await act(async () => root.render(<Harness />));
+  expect(hook.result).toBeNull();
 });
