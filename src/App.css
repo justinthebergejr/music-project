@@ -140,12 +140,17 @@ input[type='range']:disabled { cursor: default; opacity: 0.35; }
 .music-browser h2 { overflow-wrap: anywhere; }
 .music-actions { display: flex; flex-shrink: 0; gap: 6px; }
 .music-actions button, .music-filters button { font-size: 11px; }
+.account-control { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.account-state, .account-error { color: var(--muted); white-space: nowrap; }
+.account-control .account-connect { color: var(--on-accent); background: var(--accent); border: 0; font-weight: 600; }
+.account-control .account-connect:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 .music-search { display: flex; gap: 8px; margin: 16px 0 10px; }
 .music-search input {
   flex: 1; width: 0; padding: 8px 10px; background: var(--bg);
   border: 1px solid var(--hairline); border-radius: 6px;
 }
 .music-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.music-library { margin-top: 6px; }
 .music-filters [aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
 .music-status { margin-top: 10px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .music-status:empty { margin: 0; }

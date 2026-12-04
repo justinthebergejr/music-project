@@ -1,6 +1,10 @@
 //! Thin command layer. Keep this file boring: argument marshalling only.
 //! Anything with logic belongs in `media_server.rs`, `sidecar.rs`, or `bootstrap.rs`.
 
+mod account;
+mod session_store;
+mod stream;
+mod fast_resolver;
 mod bootstrap;
 mod artwork;
 mod library_fs;
@@ -24,6 +28,18 @@ const MAX_LIBRARY_BYTES: u64 = 16 * 1024 * 1024;
 struct AppState {
     media: MediaServer,
     cache_dir: PathBuf,
+    /// Downloads in flight, so a second play of the same track reuses the first.
+    streams: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<stream::Growing>>>>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamResponse {
+    url: String,
+    path: String,
+    /// `cache`, `fast`, `stream` (yt-dlp lookup) or `download` (full yt-dlp fallback).
+    via: &'static str,
+    resolve_ms: u64,
 }
 
 #[derive(serde::Serialize)]
@@ -81,9 +97,53 @@ async fn music_search(query: String, kind: music::SearchKind, continuation: Opti
 }
 
 #[tauri::command]
-async fn music_collection(id: String, kind: music::CollectionKind, continuation: Option<String>) -> Result<music::Page, String> {
-    tauri::async_runtime::spawn_blocking(move || music::collection(&id, kind, continuation.as_deref()))
-        .await.map_err(|_| "Music task failed".to_string())?
+async fn music_collection(state: State<'_, account::AccountState>, id: String, kind: music::CollectionKind, continuation: Option<String>) -> Result<music::Page, String> {
+    let session = state.session();
+    tauri::async_runtime::spawn_blocking(move || {
+        music::collection(&id, kind, continuation.as_deref(), session.as_ref().map(|s| s.auth()))
+    }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// The signed-in account's saved playlists or subscribed artists.
+#[tauri::command]
+async fn music_library(app: tauri::AppHandle, state: State<'_, account::AccountState>, kind: music::LibraryKind, continuation: Option<String>) -> Result<music::Page, String> {
+    state.session().ok_or("Not connected")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<account::AccountState>();
+        let session = state.session().ok_or("Not connected")?;
+        match music::library(kind, continuation.as_deref(), session.auth()) {
+            // Renew through Google once, then retry with the fresh cookies.
+            Err(error) if error == "Sign-in expired" && account::refresh(&app, &state) == Ok(true) => {
+                let session = state.session().ok_or("Not connected")?;
+                music::library(kind, continuation.as_deref(), session.auth())
+            }
+            other => other,
+        }
+    }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Sanitized account status. Never carries cookies or other session material.
+#[tauri::command]
+fn account_status(state: State<'_, account::AccountState>) -> account::Status {
+    state.status()
+}
+
+/// Opens Google's sign-in in its own window and waits (up to 5 minutes) for a session.
+#[tauri::command]
+async fn account_sign_in(app: tauri::AppHandle) -> Result<account::Status, String> {
+    tauri::async_runtime::spawn_blocking(move || account::sign_in(&app, &app.state::<account::AccountState>()))
+        .await.map_err(|_| "Account task failed".to_string())?
+}
+
+#[tauri::command]
+fn account_cancel_sign_in(app: tauri::AppHandle, state: State<'_, account::AccountState>) {
+    account::cancel(&app, &state);
+}
+
+#[tauri::command]
+async fn account_sign_out(app: tauri::AppHandle) -> Result<account::Status, String> {
+    tauri::async_runtime::spawn_blocking(move || account::sign_out(&app, &app.state::<account::AccountState>()))
+        .await.map_err(|_| "Account task failed".to_string())?
 }
 
 /// Resolve a path the user just picked in a native dialog to a loopback URL.
@@ -296,6 +356,70 @@ async fn resolve_track(
     .map_err(|e| format!("resolver task failed: {e}"))?
 }
 
+/// Play-by-id for browse/queue playback: a finished cache file, else a progressive
+/// stream that starts after its first chunk, else the full yt-dlp download.
+#[tauri::command]
+async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_id: String) -> Result<StreamResponse, String> {
+    let cache_dir = state.cache_dir.clone();
+    let media = state.media.clone();
+    let streams = state.streams.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<StreamResponse, String> {
+        let started = std::time::Instant::now();
+        let done = |url: String, path: &std::path::Path, via| Ok(StreamResponse {
+            url, path: path.to_string_lossy().into_owned(), via, resolve_ms: started.elapsed().as_millis() as u64,
+        });
+        if let Some(path) = stream::cached_file(&cache_dir, &video_id) {
+            let id = media.register(path.clone());
+            return done(media.url_for(&id), &path, "cache");
+        }
+        {
+            let mut active = streams.lock().map_err(|_| "Stream state unavailable")?;
+            active.retain(|_, g| !g.failed() && !g.complete());
+            if let Some(growing) = active.get(&video_id).cloned() {
+                let id = media.register_growing(growing.clone());
+                return done(media.url_for(&id), &growing.path, "stream");
+            }
+        }
+        let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
+        let bin = bootstrap::locate(&data_dir).ok_or("yt-dlp is not installed yet")?;
+        // yt-dlp's lookup starts right away, alongside the fast path, so falling back
+        // costs no extra time.
+        let (tx, rx) = std::sync::mpsc::channel();
+        {
+            let (bin, cache_dir, video_id) = (bin.clone(), cache_dir.clone(), video_id.clone());
+            std::thread::spawn(move || { let _ = tx.send(sidecar::stream_info(&bin, &video_id, &cache_dir)); });
+        }
+        let fast = app.state::<fast_resolver::FastResolver>()
+            .resolve(&app, &video_id, std::time::Duration::from_secs(6))
+            .and_then(|info| stream::start(&info, &cache_dir, &video_id));
+        let (streamed, via) = match fast {
+            Ok(growing) => (Ok(growing), "fast"),
+            Err(error) => {
+                eprintln!("[stream] {video_id} fast path skipped: {error}");
+                let info = rx.recv_timeout(std::time::Duration::from_secs(45))
+                    .map_err(|_| "yt-dlp stream lookup timed out".to_string()).and_then(|r| r);
+                (info.and_then(|info| stream::start(&info, &cache_dir, &video_id)), "stream")
+            }
+        };
+        match streamed {
+            Ok(growing) => {
+                if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
+                let id = media.register_growing(growing.clone());
+                eprintln!("[stream] {video_id} via {via}, playable after {}ms", started.elapsed().as_millis());
+                done(media.url_for(&id), &growing.path, via)
+            }
+            Err(error) => {
+                eprintln!("[stream] {video_id} falling back to full download: {error}");
+                let url = format!("https://www.youtube.com/watch?v={video_id}");
+                let resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
+                let path = PathBuf::from(&resolved.path);
+                let id = media.register(path.clone());
+                done(media.url_for(&id), &path, "download")
+            }
+        }
+    }).await.map_err(|e| format!("resolver task failed: {e}"))?
+}
+
 #[tauri::command]
 fn resolver_health(app: tauri::AppHandle) -> Result<String, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -347,6 +471,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(account::AccountState::default())
+        .manage(fast_resolver::FastResolver::default())
+        .on_window_event(|window, event| {
+            // Hidden helper windows must not keep the app alive after the main window closes.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                for label in [account::SIGN_IN_WINDOW, fast_resolver::WINDOW] {
+                    if let Some(helper) = window.app_handle().get_webview_window(label) {
+                        let _ = helper.destroy();
+                    }
+                }
+            }
+        })
         .setup(|app| {
             let media = MediaServer::start()?;
             eprintln!("[media] serving on 127.0.0.1:{}", media.port());
@@ -355,7 +491,18 @@ pub fn run() {
             // Use the same spelling as resolved media paths (including Windows'
             // extended path prefix), so exact eviction invalidation matches them.
             let cache_dir = cache_dir.canonicalize()?;
-            app.manage(AppState { media, cache_dir });
+            app.manage(AppState { media, cache_dir, streams: Default::default() });
+
+            // Bring back a saved YouTube session without blocking startup.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || account::restore(&handle, &handle.state::<account::AccountState>()));
+
+            // Start BotGuard in the background so the first track can use the fast path.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                handle.state::<fast_resolver::FastResolver>().warm(&handle);
+            });
 
             // Install/repair the toolchain at launch, independent of the webview.
             // The UI subscribes to the same event and also receives the final status
@@ -378,6 +525,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             music_search,
             music_collection,
+            music_library,
+            account_status,
+            account_sign_in,
+            account_cancel_sign_in,
+            account_sign_out,
             artwork_read,
             register_local_file,
             canonicalize_local_file,
@@ -387,6 +539,7 @@ pub fn run() {
             toolchain_ensure,
             toolchain_status,
             resolve_track,
+            stream_track,
             resolver_health,
             cache_stats,
             cache_evict

@@ -3,9 +3,10 @@ import { youtubeTrackId } from '../library/ids';
 
 export type SearchKind = 'songs' | 'albums' | 'playlists';
 export type CollectionKind = 'album' | 'playlist';
+export type LibraryKind = 'playlists' | 'artists';
 export interface MusicItem {
   id: string;
-  kind: 'song' | CollectionKind;
+  kind: 'song' | 'artist' | CollectionKind;
   title: string;
   artist: string;
   album: string | null;

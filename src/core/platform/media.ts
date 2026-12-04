@@ -23,6 +23,13 @@ interface ResolvedTrackResponse {
   artwork_ms?: number;
 }
 
+interface StreamTrackResponse {
+  url: string;
+  path: string;
+  via: 'cache' | 'fast' | 'stream' | 'download';
+  resolveMs: number;
+}
+
 interface ResolvedSource {
   url: string;
   path: string | null;
@@ -86,13 +93,10 @@ export async function resolveTrackSource(track: Track): Promise<string> {
 
   if (track.source === 'youtube') {
     const videoId = videoIdFromTrackId(track.id);
-    const result = await invoke<ResolvedTrackResponse>('resolve_track', {
-      url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
-      includeArtwork: false,
-    });
-    if (typeof result.resolve_ms === 'number') {
-      console.info(`[player] media resolved in ${result.resolve_ms}ms; artwork ${result.artwork_ms ?? 0}ms`);
-    }
+    // Cache hit, else progressive stream (plays after the first chunk), else Rust falls
+    // back to the full yt-dlp download by itself.
+    const result = await invoke<StreamTrackResponse>('stream_track', { videoId });
+    console.info(`[player] ${result.via} ready in ${result.resolveMs}ms`);
     resolvedSources.set(track.id, { url: result.url, path: result.path ?? null });
     return result.url;
   }

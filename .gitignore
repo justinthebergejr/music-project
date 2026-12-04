@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# Built fast-resolver script (embedded into the Rust binary by build.rs)
+dist-resolver
 *.local
 
 # Bundled sidecars (fetched + verified by script, never committed)

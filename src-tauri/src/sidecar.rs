@@ -6,8 +6,9 @@
 //!   * never a shell; argv is a Vec<String>, so no metacharacter interpretation
 //!   * `--` terminates options, so a caller-supplied value can never become a flag
 //!   * the URL is validated against a strict host allowlist before it is seen by yt-dlp
-//!   * `--no-config` and `--no-cache-dir` keep user/global yt-dlp config out of the
-//!     process (a poisoned config file is a real supply-chain vector)
+//!   * `--no-config` keeps user/global yt-dlp config out of the
+//!     process (a poisoned config file is a real supply-chain vector); `--cache-dir`
+//!     points at our own app cache, used only for yt-dlp's parsed player script
 //!   * the returned path must resolve inside our cache directory
 
 use std::path::{Path, PathBuf};
@@ -72,9 +73,11 @@ pub fn resolve_audio(bin: &Path, raw_url: &str, cache_dir: &Path) -> Result<Reso
     std::fs::create_dir_all(cache_dir).map_err(|e| format!("cache dir: {e}"))?;
 
     let out_template = format!("{}/%(id)s.%(ext)s", cache_dir.display());
+    let ytdlp_cache = ytdlp_cache(cache_dir);
     let args: Vec<String> = vec![
         "--no-config".into(),
-        "--no-cache-dir".into(),
+        "--cache-dir".into(),
+        ytdlp_cache.to_string_lossy().into_owned(),
         "--no-playlist".into(),
         "--no-warnings".into(),
         "--no-progress".into(),
@@ -137,6 +140,56 @@ pub fn resolve_audio(bin: &Path, raw_url: &str, cache_dir: &Path) -> Result<Reso
     Ok(resolved)
 }
 
+/// yt-dlp caches YouTube's parsed player script here. Without it every track
+/// re-downloads and re-parses the player before extraction.
+fn ytdlp_cache(media_cache: &Path) -> PathBuf {
+    media_cache.parent().unwrap_or(media_cache).join("yt-dlp")
+}
+
+/// Extraction only: where the best audio lives, without downloading it. The download is
+/// done by `stream.rs` so playback can start after the first chunk.
+pub fn stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate::stream::StreamInfo, String> {
+    if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err("invalid video id".into());
+    }
+    let args: Vec<String> = vec![
+        "--no-config".into(), "--cache-dir".into(), ytdlp_cache(cache_dir).to_string_lossy().into_owned(),
+        "--no-playlist".into(), "--no-warnings".into(), "--skip-download".into(),
+        "--socket-timeout".into(), "15".into(),
+        "-f".into(), "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio".into(),
+        "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers})j".into(),
+        "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
+    ];
+    let mut command = Command::new(bin);
+    command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().map_err(|e| format!("could not run yt-dlp: {e}"))?;
+    if !output.status.success() {
+        return Err("yt-dlp stream lookup failed".into());
+    }
+    parse_stream_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_stream_output(stdout: &str) -> Result<crate::stream::StreamInfo, String> {
+    let mut records = stdout.lines().filter_map(|line| line.strip_prefix("MALICE_STREAM="));
+    let json = records.next().ok_or("yt-dlp did not report a stream")?;
+    if json.len() > 64 * 1024 || records.next().is_some() {
+        return Err("yt-dlp reported oversized or multiple streams".into());
+    }
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|_| "yt-dlp reported invalid stream JSON")?;
+    let url = text(&value, "url").ok_or("yt-dlp reported no stream URL")?;
+    let ext = text(&value, "ext").ok_or("yt-dlp reported no stream container")?;
+    let headers = value.get("http_headers").and_then(|v| v.as_object())
+        .map(|map| map.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect())
+        .unwrap_or_default();
+    let size = value.get("filesize").and_then(|v| v.as_u64()).filter(|v| *v > 0);
+    Ok(crate::stream::StreamInfo { url, ext, headers, size })
+}
+
 /// One JSON line, independent of object key order or surrounding diagnostic output.
 fn parse_print_output(stdout: &str) -> Result<ResolvedTrack, String> {
     let mut records = stdout.lines().filter_map(|line| line.strip_prefix("MALICE_TRACK="));
@@ -188,6 +241,17 @@ pub fn is_supported_audio(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_lookup_output_is_parsed_without_trusting_extra_fields() {
+        let out = "noise\nMALICE_STREAM={\"url\":\"https://rr1.googlevideo.com/v?x=1\",\"ext\":\"m4a\",\"filesize\":1234,\"http_headers\":{\"User-Agent\":\"UA\",\"Bad\":5}}\n";
+        let info = parse_stream_output(out).unwrap();
+        assert_eq!(info.ext, "m4a");
+        assert_eq!(info.size, Some(1234));
+        assert_eq!(info.headers, vec![("User-Agent".to_string(), "UA".to_string())]);
+        assert!(parse_stream_output("MALICE_STREAM={}\n").is_err());
+        assert!(parse_stream_output("MALICE_STREAM={\"url\":\"a\",\"ext\":\"m4a\"}\nMALICE_STREAM={}").is_err());
+    }
 
     #[test]
     fn rejects_non_youtube_hosts() {

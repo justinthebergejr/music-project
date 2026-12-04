@@ -17,7 +17,9 @@ import { Diagnostics } from './views/Diagnostics';
 import { CORAL_PALETTE } from './core/theme/tokens';
 import { Greeting } from './views/Greeting';
 import { MusicBrowser } from './views/MusicBrowser';
-import { useMusicBrowser } from './features/music/useMusicBrowser';
+import { LIBRARY_TITLES, LIKED_SONGS, useMusicBrowser } from './features/music/useMusicBrowser';
+import { useYouTubeAccount } from './features/account/useYouTubeAccount';
+import { AccountControl } from './views/AccountControl';
 import { musicTrack } from './core/music/types';
 import musicNotices from '../docs/third-party-notices.md?raw';
 import {
@@ -45,7 +47,8 @@ export default function App() {
   const [volume, setVolume] = useState(1);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const palette = CORAL_PALETTE;
-  const music = useMusicBrowser();
+  const account = useYouTubeAccount(isTauri());
+  const music = useMusicBrowser(account.phase === 'connected');
 
   const playMusic = (index: number) => {
     const items = music.page?.items ?? [];
@@ -269,12 +272,20 @@ export default function App() {
     }>
       <Greeting />
       <MusicBrowser query={music.query} onQuery={music.setQuery} kind={music.kind}
-        onKind={music.changeKind} page={music.page} title={music.collection?.item.title ?? 'YouTube Music'}
+        onKind={music.changeKind} page={music.page} title={music.collection?.item.title
+          ?? (music.libraryKind ? LIBRARY_TITLES[music.libraryKind] : 'YouTube Music')}
         collection={Boolean(music.collection)} busy={music.busy} error={music.error}
         nativeAvailable={isTauri()} playbackAvailable={isTauri() && toolchain?.phase === 'ready'}
         atLimit={music.atLimit} onSearch={music.search} onOpen={music.open} onBack={music.back}
         onCancel={music.cancel} onMore={music.loadMore} onPlay={playMusic}
-        onRetry={music.retry} />
+        onRetry={music.retry} library={account.phase === 'connected' ? {
+          active: music.collection?.item.id === 'LM' ? 'liked' : music.libraryKind,
+          onOpen: music.library, onLiked: () => music.open(LIKED_SONGS),
+        } : undefined} account={
+          <AccountControl phase={account.phase} busy={account.busy} error={account.error}
+            nativeAvailable={isTauri()} onConnect={() => void account.connect()}
+            onCancel={account.cancel} onDisconnect={() => void account.disconnect()} />
+        } />
       <div className="audio-panels">
           <VisualizerPanel canvasRef={canvasRef} peak={snapshot.state === 'playing' ? peak : 0} />
           <EqPanel gains={eq} onChange={updateBand} />
