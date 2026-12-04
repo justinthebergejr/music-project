@@ -20,6 +20,9 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
         <a className="rail-link" href="#equalizer" aria-label="Equalizer" title="Equalizer">
           <Icon name="sliders" />
         </a>
+        <a className="rail-link" href="#music" aria-label="YouTube Music" title="YouTube Music">
+          <Icon name="play" />
+        </a>
       </nav>
       <header className="toolbar" id="source">{toolbar}</header>
       <main className="workspace" id="main-content" tabIndex={-1}>{children}</main>

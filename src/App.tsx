@@ -16,6 +16,10 @@ import { isTauri } from './core/platform/runtime';
 import { Diagnostics } from './views/Diagnostics';
 import { CORAL_PALETTE } from './core/theme/tokens';
 import { Greeting } from './views/Greeting';
+import { MusicBrowser } from './views/MusicBrowser';
+import { useMusicBrowser } from './features/music/useMusicBrowser';
+import { musicTrack } from './core/music/types';
+import musicNotices from '../docs/third-party-notices.md?raw';
 import {
   ChecklistPanel,
   EqPanel,
@@ -41,6 +45,16 @@ export default function App() {
   const [volume, setVolume] = useState(1);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const palette = CORAL_PALETTE;
+  const music = useMusicBrowser();
+
+  const playMusic = (index: number) => {
+    const items = music.page?.items ?? [];
+    const playable = items.map((item, originalIndex) => ({ item, originalIndex }))
+      .filter(({ item }) => item.kind === 'song' && item.available);
+    const queueIndex = index < 0 ? 0 : playable.findIndex(({ originalIndex }) => originalIndex === index);
+    const queue = playable.map(({ item }) => musicTrack(item));
+    void player.playQueue(queue, queueIndex).catch(() => note('Music playback failed'));
+  };
 
   const note = useCallback((line: string) => {
     setLog((previous) => [`${new Date().toLocaleTimeString()}  ${line}`, ...previous].slice(0, 60));
@@ -244,6 +258,7 @@ export default function App() {
           <ChecklistPanel checks={checks} />
           <LogPanel log={log} />
         </div>
+        <details className="license-notices"><summary>Licenses</summary><pre>{musicNotices}</pre></details>
       </Diagnostics>
     } player={
       <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
@@ -253,6 +268,13 @@ export default function App() {
         onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)} />
     }>
       <Greeting />
+      <MusicBrowser query={music.query} onQuery={music.setQuery} kind={music.kind}
+        onKind={music.changeKind} page={music.page} title={music.collection?.item.title ?? 'YouTube Music'}
+        collection={Boolean(music.collection)} busy={music.busy} error={music.error}
+        nativeAvailable={isTauri()} playbackAvailable={isTauri() && toolchain?.phase === 'ready'}
+        atLimit={music.atLimit} onSearch={music.search} onOpen={music.open} onBack={music.back}
+        onCancel={music.cancel} onMore={music.loadMore} onPlay={playMusic}
+        onRetry={music.retry} />
       <div className="audio-panels">
           <VisualizerPanel canvasRef={canvasRef} peak={snapshot.state === 'playing' ? peak : 0} />
           <EqPanel gains={eq} onChange={updateBand} />

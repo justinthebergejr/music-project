@@ -9,11 +9,14 @@ working demo, the write-up, and the evidence that LLM output was specified, revi
 tested, and hardened rather than accepted. That evidence lives in
 [`docs/llm-log.md`](docs/llm-log.md).
 
-> **Status: Priority 1 — smoke-test UI foundation.** The playback and data spine is implemented and verified at the code
+> **Status: Music browse prototype.** The playback and data spine is implemented and verified at the code
 > level. Windows and macOS are equally important; hands-on acceptance remains incomplete. The UI
 > in this repository is still a diagnostic harness — the product shell comes next.
 
 ## Product direction for contributors and LLMs
+
+Start with [`docs/handoff.md`](docs/handoff.md) for the current branch, owner decisions,
+acceptance evidence and next-session stopping point.
 
 Read [`docs/ui-direction.md`](docs/ui-direction.md) before implementing UI features.
 Follow [`docs/design-system.md`](docs/design-system.md) for all new UI: warm grays,
@@ -30,9 +33,17 @@ Visual design remains **in progress**, including after this refinement.
 **Source priority:** the intended experience supports either a local library with
 playlists or signing into YouTube Music. YouTube Music account integration is a
 priority; local-file enhancements are lower priority. Sign-in/account library access
-is **not implemented** by the current yt-dlp resolver. Authentication options, service
-restrictions, account capabilities, and secure credential handling must be investigated
-before implementation; see the UI brief.
+is **not implemented** by the current yt-dlp resolver. The
+[`account research`](docs/youtube-account-research.md) compares official Desktop OAuth
+and unofficial Music clients, records feature limits, connection states, and native
+credential-storage requirements. Account metadata access and authenticated playback
+are separate problems; implementation awaits an explicit route/scope decision.
+The owners selected [further unofficial Music feasibility research](docs/unofficial-music-feasibility.md).
+Source inspection identifies a Rust InnerTube adapter plus the existing player as the
+leading architecture; usable sign-in and both-platform verification remain unproven.
+The [browse prototype](docs/music-browse-review.md) now adds credential-free Music
+search, album/playlist browsing and loaded-result queue playback. This does not connect
+a Google account or establish access to a user's saved Music library.
 
 ## Status
 
@@ -53,9 +64,15 @@ before implementation; see the UI brief.
       `core/platform` may import `@tauri-apps/*`.
 - [x] **YouTube metadata.** Artist shown and album retained in track data; Now Playing
       prefers square YouTube Music cover art, then the extractor thumbnail as a fallback.
-- [x] **Tests.** 64 Vitest + 31 Rust (2 network tests ignored in the default run;
-      the cover-metadata network test also passes when run explicitly).
-- [ ] Search (URL paste only today)
+- [x] **Tests.** See [prototype verification](docs/music-browse-review.md) for current
+      frontend/Rust results and separate live-network evidence. Native hands-on
+      playback and macOS acceptance are not implied by those counts.
+- [x] **Account research documented.** Capability matrix, auth options, proposed states,
+      Windows/macOS secret-storage design, sources, and Trello handoff.
+- [ ] Account route/scope approval and implementation — official playlist metadata is
+      not full YouTube Music library access or permission for audio extraction.
+- [x] Public Music song/album/playlist search and browsing prototype, with pagination
+      and playback through the existing queue; native acceptance on both OSes pending.
 - [ ] Product UI: nav rail, playlist view, right-side Now Playing panel, album-art theming
 - [ ] Lyrics: LRCLIB line-sync, word-level TTML
 - [ ] Complete Windows and macOS hands-on acceptance

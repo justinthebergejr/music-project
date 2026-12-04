@@ -19,6 +19,8 @@ interface ResolvedTrackResponse {
   artist?: string | null;
   album?: string | null;
   art_url?: string | null;
+  resolve_ms?: number;
+  artwork_ms?: number;
 }
 
 interface ResolvedSource {
@@ -86,7 +88,11 @@ export async function resolveTrackSource(track: Track): Promise<string> {
     const videoId = videoIdFromTrackId(track.id);
     const result = await invoke<ResolvedTrackResponse>('resolve_track', {
       url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+      includeArtwork: false,
     });
+    if (typeof result.resolve_ms === 'number') {
+      console.info(`[player] media resolved in ${result.resolve_ms}ms; artwork ${result.artwork_ms ?? 0}ms`);
+    }
     resolvedSources.set(track.id, { url: result.url, path: result.path ?? null });
     return result.url;
   }
@@ -110,11 +116,19 @@ export function keepPathsForTrack(track: Track | null): string[] {
   return [...paths];
 }
 
-/** After eviction, only protections passed to cache_evict still have a trustworthy URL. */
+/** Conservative fallback for older native binaries that do not report exact deletions. */
 export function retainResolvedSources(keepPaths: string[]): void {
   const keep = new Set(keepPaths);
   for (const [id, source] of resolvedSources) {
     if (!source.path || !keep.has(source.path)) resolvedSources.delete(id);
+  }
+}
+
+/** Invalidate only files Rust actually deleted, not every non-playing track. */
+export function forgetResolvedSources(evictedPaths: string[]): void {
+  const evicted = new Set(evictedPaths);
+  for (const [id, source] of resolvedSources) {
+    if (source.path && evicted.has(source.path)) resolvedSources.delete(id);
   }
 }
 

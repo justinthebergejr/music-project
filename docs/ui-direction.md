@@ -26,8 +26,11 @@ of source.
 
 YouTube Music sign-in is **planned, not implemented**. The existing yt-dlp URL resolver
 does not authenticate a user or provide access to their account library or playlists.
-Before implementation, investigate supported authentication/integration options,
-service terms, and what library/playlist access and playback are actually possible.
+The [account research](youtube-account-research.md) records supported versus unofficial
+options, capability limits, proposed states, and secure native-storage requirements.
+It found that official OAuth/data access does not solve full Music library parity or
+authenticate the current extraction pipeline. Route/scope approval is required before
+implementation; provider claims are not verified account integration in Malice.
 Confirm the intended account capabilities with the owners rather than assuming full
 YouTube Music parity. Do not promise an official integration or guaranteed feasibility.
 
@@ -55,6 +58,10 @@ claim that an image asset has been saved or substitute an invented screenshot.
 
 ### Left navigation rail
 
+- **Future reference:** the owner likes Liner Music Client's left sidebar. Review it
+  with the owner when refining navigation; this is inspiration, not approval to
+  redesign the sidebar now. No screenshot or specific interaction details have been
+  captured yet. Preserve Malice's shared warm-gray/coral styling.
 - Malice "M" logo at the top.
 - Home and Library navigation with a clear active state.
 - A bottom profile/settings entry that can expose the planned YouTube Music connection.
@@ -63,7 +70,8 @@ claim that an image asset has been saved or substitute an invented screenshot.
 ### Main dashboard
 
 - Compact source toolbar: "Paste YouTube URL…", inline Resolve, and Open file icon.
-  Text search is future scope; do not label the current URL resolver as search.
+  The separate Music module now provides text search in the browse prototype; do not
+  relabel the URL resolver as search. Account access remains unimplemented.
 - Keep the local-time “Good morning / afternoon / evening” greeting.
   No hero tagline or development-status badge.
 - Source filters: **All**, **YT Music**, and **Local**.

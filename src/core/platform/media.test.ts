@@ -5,12 +5,48 @@ const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 
 import { keepPathsForTrack, resolveTrackSource, resolveYouTubeTrack, retainResolvedSources } from './media';
+import { cacheEvict } from './cache';
+import type { Track } from '../library/types';
 
 beforeEach(() => {
   mocks.invoke.mockReset();
 });
 
 describe('media resolution cache', () => {
+  it('does not wait for unused artwork when playing a browsed track', async () => {
+    const track: Track = { id: 'yt:browse-id01', title: 'Browse result', artist: null,
+      album: null, durationSec: 100, artUrl: null, source: 'youtube', filePath: null, addedAt: 0 };
+    mocks.invoke.mockResolvedValue({
+      url: 'http://127.0.0.1/m/token/browse', path: '/cache/browse.m4a',
+    });
+    await resolveTrackSource(track);
+    expect(mocks.invoke).toHaveBeenCalledWith('resolve_track', {
+      url: 'https://www.youtube.com/watch?v=browse-id01', includeArtwork: false,
+    });
+  });
+
+  it('keeps warm playback URLs unless Rust reports that their file was actually deleted', async () => {
+    mocks.invoke.mockResolvedValue({
+      url: 'http://127.0.0.1/m/token/warm', path: '/cache/warm.m4a',
+      title: 'Warm track', duration: 100, video_id: 'warmtrack01',
+    });
+    const track = await resolveYouTubeTrack('https://youtube.com/watch?v=warmtrack01');
+    mocks.invoke.mockResolvedValue({ bytes: 100, files: 1, capBytes: 500, evictedPaths: [] });
+    await cacheEvict(500, []); // Nothing was deleted, even though this isn't the active song.
+    mocks.invoke.mockClear();
+    expect(await resolveTrackSource(track)).toBe('http://127.0.0.1/m/token/warm');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+
+    mocks.invoke.mockResolvedValue({ bytes: 0, files: 0, capBytes: 0, evictedPaths: ['/cache/warm.m4a'] });
+    await cacheEvict(0, []);
+    mocks.invoke.mockResolvedValue({
+      url: 'http://127.0.0.1/m/token/refetched', path: '/cache/warm.m4a',
+    });
+    expect(await resolveTrackSource(track)).toBe('http://127.0.0.1/m/token/refetched');
+    expect(mocks.invoke).toHaveBeenLastCalledWith('resolve_track', {
+      url: 'https://www.youtube.com/watch?v=warmtrack01', includeArtwork: false,
+    });
+  });
   it('retains artist, album, and artwork in the Track returned by the resolver', async () => {
     mocks.invoke.mockResolvedValue({
       url: 'http://127.0.0.1/m/token/metadata', path: '/cache/metadata.m4a',

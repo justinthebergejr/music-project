@@ -2,6 +2,7 @@ import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
 import { Icon } from './AppShell';
 import { TrackArtwork } from './TrackArtwork';
 import type { CSSProperties } from 'react';
+import { formatTime } from '../core/player/formatTime';
 
 export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
@@ -55,9 +56,4 @@ export function NowPlaying({
 
 function progressStyle(fraction: number): CSSProperties {
   return { '--progress': `${Math.max(0, Math.min(1, fraction)) * 100}%` } as CSSProperties;
-}
-
-function formatTime(seconds: number): string {
-  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  return `${Math.floor(safe / 60)}:${Math.floor(safe % 60).toString().padStart(2, '0')}`;
 }

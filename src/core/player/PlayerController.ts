@@ -81,10 +81,17 @@ export class PlayerController {
 
   getSnapshot = (): PlayerSnapshot => this.snapshot;
 
-  async playTrack(track: Track, queue?: Track[]): Promise<void> {
+  /** Start a particular occurrence; repeated tracks keep their place in collections. */
+  async playQueue(queue: Track[], index = 0): Promise<void> {
+    if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
+    await this.playTrack(queue[index], queue, index);
+  }
+
+  async playTrack(track: Track, queue?: Track[], queueIndex?: number): Promise<void> {
     if (this.disposed) return;
 
     const token = ++this.token;
+    this.sourceReady = false;
     this.abortPreparation();
     const preparation = new AbortController();
     this.preparation = preparation;
@@ -99,7 +106,7 @@ export class PlayerController {
     // If a resolver/error path returns before we await this, do not leak a rejection.
     resumed.catch(() => undefined);
 
-    this.replaceQueue(track, queue);
+    this.replaceQueue(track, queue, queueIndex);
     this.current = track;
     this.sourceReady = false;
     this.state = 'loading';
@@ -113,23 +120,23 @@ export class PlayerController {
     try {
       resolvedUrl = await this.resolveSource(track);
     } catch (error) {
-      if (!this.isCurrent(token)) return this.reportAborted(token);
+      if (!this.isCurrent(token)) return;
       this.fail('resolve', describe(error));
       return;
     }
-    if (!this.isCurrent(token)) return this.reportAborted(token);
+    if (!this.isCurrent(token)) return;
 
     let prepared: PreparedSource;
     try {
       prepared = await this.prepareSource(resolvedUrl, preparation.signal);
     } catch (error) {
-      if (!this.isCurrent(token) || preparation.signal.aborted) return this.reportAborted(token);
+      if (!this.isCurrent(token) || preparation.signal.aborted) return;
       this.fail('resolve', describe(error));
       return;
     }
     if (!this.isCurrent(token)) {
       if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
-      return this.reportAborted(token);
+      return;
     }
 
     try {
@@ -137,7 +144,7 @@ export class PlayerController {
     } catch (error) {
       if (!this.isCurrent(token)) {
         if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
-        return this.reportAborted(token);
+        return;
       }
       if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
       this.fail('unknown', `audio context could not start: ${describe(error)}`);
@@ -145,7 +152,7 @@ export class PlayerController {
     }
     if (!this.isCurrent(token)) {
       if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl);
-      return this.reportAborted(token);
+      return;
     }
 
     this.attachSource(prepared.src, prepared.objectUrl);
@@ -161,7 +168,7 @@ export class PlayerController {
   async play(): Promise<void> {
     if (this.disposed || !this.current || this.state === 'loading') return;
     if (!this.sourceReady) {
-      await this.playTrack(this.current, this.queue);
+      await this.playTrack(this.current, this.queue, this.index);
       return;
     }
     const token = ++this.token;
@@ -203,24 +210,24 @@ export class PlayerController {
       this.emit();
       return;
     }
-    await this.playTrack(this.queue[nextIndex], this.queue);
+    await this.playTrack(this.queue[nextIndex], this.queue, nextIndex);
   }
 
   async previous(): Promise<void> {
     if (this.disposed || this.queue.length === 0) return;
 
     if (this.shuffleOn && this.queue.length > 1) {
-      await this.playTrack(this.queue[randomOtherIndex(this.index, this.queue.length)], this.queue);
+      await this.playQueue(this.queue, randomOtherIndex(this.index, this.queue.length));
       return;
     }
 
     const candidate = this.index - 1;
     if (candidate >= 0) {
-      await this.playTrack(this.queue[candidate], this.queue);
+      await this.playQueue(this.queue, candidate);
       return;
     }
     if (this.repeatMode === 'all' && this.queue.length > 1) {
-      await this.playTrack(this.queue[this.queue.length - 1], this.queue);
+      await this.playQueue(this.queue, this.queue.length - 1);
       return;
     }
 
@@ -309,7 +316,7 @@ export class PlayerController {
   }
 
   private readonly onPlay = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady) return;
     this.state = 'playing';
     this.error = null;
     this.position = this.element.currentTime;
@@ -351,7 +358,7 @@ export class PlayerController {
   };
 
   private readonly onEnded = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady || this.state !== 'playing') return;
     this.state = 'ended';
     this.position = this.duration > 0 ? this.duration : this.element.currentTime;
     this.emit();
@@ -366,7 +373,7 @@ export class PlayerController {
   };
 
   private readonly onError = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || !this.sourceReady) return;
     const mediaError = this.element.error;
     const code: PlayerErrorCode =
       mediaError?.code === 1 ? 'aborted' : mediaError?.code === 3 ? 'decode' : 'unknown';
@@ -376,19 +383,22 @@ export class PlayerController {
 
   private async replayCurrent(): Promise<void> {
     if (this.disposed || !this.current) return;
+    const token = ++this.token;
     this.element.currentTime = 0;
     this.position = 0;
     this.state = 'loading';
     this.error = null;
     this.emit();
-    await this.startElement();
+    await this.startElement(token);
   }
 
-  private async startElement(): Promise<void> {
+  private async startElement(token: number): Promise<void> {
     try {
       await this.engine.resume();
+      if (!this.isCurrent(token)) return;
       await this.element.play();
     } catch (error) {
+      if (!this.isCurrent(token)) return;
       this.fail(isAbortError(error) ? 'aborted' : 'unknown', describe(error));
     }
   }
@@ -423,9 +433,10 @@ export class PlayerController {
     if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
   }
 
-  private replaceQueue(track: Track, queue?: Track[]): void {
+  private replaceQueue(track: Track, queue?: Track[], queueIndex?: number): void {
     const list = queue && queue.length > 0 ? queue.slice() : [track];
-    let index = list.findIndex((candidate) => candidate.id === track.id);
+    let index = queueIndex !== undefined && Number.isInteger(queueIndex)
+      && list[queueIndex]?.id === track.id ? queueIndex : list.findIndex((candidate) => candidate.id === track.id);
     if (index === -1) {
       list.unshift(track);
       index = 0;
@@ -468,14 +479,6 @@ export class PlayerController {
 
   private isCurrent(token: number): boolean {
     return !this.disposed && token === this.token;
-  }
-
-  private reportAborted(token: number): void {
-    if (this.disposed || token === this.token) return;
-    // A newer request may already be playing. Do not paint an abort error over it.
-    if (this.state === 'playing' || this.state === 'paused') return;
-    this.error = { code: 'aborted', message: 'superseded by a newer play request' };
-    this.emit();
   }
 
   private fail(code: PlayerErrorCode, message: string): void {

@@ -114,6 +114,31 @@ afterEach(() => {
 });
 
 describe('PlayerController', () => {
+  it('plays repeated collection occurrences at the selected queue index', async () => {
+    const engine = fakeEngine();
+    const controller = new PlayerController({
+      engine: engineArg(engine), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    const first = makeTrack('yt:a');
+    const second = makeTrack('yt:b');
+    const queue = [first, second, first];
+    await controller.playQueue(queue, 2);
+    expect(controller.getSnapshot().index).toBe(2);
+    await controller.previous();
+    expect(controller.getSnapshot().index).toBe(1);
+    await controller.next();
+    expect(controller.getSnapshot().index).toBe(2);
+    controller.setRepeat('all');
+    await controller.next();
+    expect(controller.getSnapshot().index).toBe(0);
+    expect(engine.attach).toHaveBeenCalledTimes(1);
+    const calls = audio().playCalls;
+    await controller.playQueue(queue, -1);
+    await controller.playQueue(queue, 10);
+    await controller.playQueue(queue, 0.5);
+    expect(audio().playCalls).toBe(calls);
+    controller.dispose();
+  });
   it('reuses one element and one engine attachment across three track switches', async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({
@@ -320,9 +345,12 @@ describe('PlayerController', () => {
 
     const firstPlayback = controller.playTrack(makeTrack('yt:a'));
     const secondPlayback = controller.playTrack(makeTrack('yt:b'));
+    const newestLoading = controller.getSnapshot();
 
     first.resolve('http://127.0.0.1/m/a');
-    await vi.waitFor(() => expect(controller.getSnapshot().error?.code).toBe('aborted'));
+    await firstPlayback;
+    expect(controller.getSnapshot()).toBe(newestLoading);
+    expect(controller.getSnapshot().error).toBeNull();
     expect(audio().playCalls).toBe(0);
 
     second.resolve('http://127.0.0.1/m/b');
@@ -332,6 +360,54 @@ describe('PlayerController', () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
     expect(controller.getSnapshot().track?.id).toBe('yt:b');
     expect(controller.getSnapshot().state).toBe('playing');
+  });
+
+  it('ignores old failures during a newer load and after a genuine newer failure', async () => {
+    const old = deferred<string>();
+    const middle = deferred<string>();
+    const latest = deferred<string>();
+    const resolver = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(middle.promise)
+      .mockReturnValueOnce(latest.promise);
+    const controller = new PlayerController({ engine: engineArg(fakeEngine()), resolveSource: resolver });
+    const first = controller.playTrack(makeTrack('yt:first'));
+    const second = controller.playTrack(makeTrack('yt:middle'));
+    const third = controller.playTrack(makeTrack('yt:latest'));
+    const loading = controller.getSnapshot();
+    middle.reject(new Error('old resolver failed'));
+    await second;
+    expect(controller.getSnapshot()).toBe(loading);
+    latest.reject(new Error('current resolver failed'));
+    await third;
+    const failure = controller.getSnapshot();
+    old.reject(new Error('even older resolver failed'));
+    await first;
+    expect(controller.getSnapshot()).toBe(failure);
+    expect(failure.error).toEqual({ code: 'resolve', message: 'current resolver failed' });
+    expect(audio().playCalls).toBe(0);
+  });
+
+  it('ignores a repeat-one resume failure after switching to another track', async () => {
+    const engine = fakeEngine();
+    const nextSource = deferred<string>();
+    const resolver = vi.fn().mockResolvedValueOnce('http://127.0.0.1/m/first')
+      .mockReturnValueOnce(nextSource.promise);
+    const controller = new PlayerController({ engine: engineArg(engine), resolveSource: resolver });
+    await controller.playTrack(makeTrack('yt:first'));
+    controller.setRepeat('one');
+    const repeatResume = deferred<void>();
+    engine.resume.mockReturnValueOnce(repeatResume.promise);
+    audio().dispatchEvent(new Event('ended'));
+    const playback = controller.playTrack(makeTrack('yt:next'));
+    const loading = controller.getSnapshot();
+    repeatResume.reject(new Error('stale resume failed'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.getSnapshot()).toBe(loading);
+    expect(audio().playCalls).toBe(1);
+    nextSource.resolve('http://127.0.0.1/m/next');
+    await playback;
+    expect(controller.getSnapshot().state).toBe('playing');
+    expect(controller.getSnapshot().error).toBeNull();
   });
 
   it('uses metadata duration when the element reports exactly double', async () => {

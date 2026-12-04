@@ -418,3 +418,99 @@ Keep the actual animation loop outside React.
 
 **Regression test:** paused renderer makes one continuous `fillRect`, never samples
 the analyser, uses the supplied accent, and tears down its animation loop.
+
+## 21. “Add OAuth” would not authenticate the existing player
+
+**Context:** researching the next account-integration phase before implementation.
+
+**Design error avoided:** treating Google sign-in, Music library access, and yt-dlp
+playback authorization as one feature. The official API exposes a narrower account
+data surface; the unofficial library's documented auth flow is different, and yt-dlp
+explicitly documents that YouTube OAuth login no longer works.
+
+**How found:** reviewed the official OAuth/Data API/player policies and the current
+ytmusicapi/yt-dlp maintainer documentation, rather than assuming an access token could
+be forwarded to the sidecar.
+
+**Response:** documented a capability matrix, policy/playback blocker, native-secret
+storage/state proposal, and owner decision gate in `youtube-account-research.md`.
+No credentials were collected and no authentication code was added.
+
+**Verification:** source-based research only. No authenticated or credential-store test
+is claimed; actual token handling and both-platform acceptance remain future work.
+
+## 22. Official API limitations are not an unofficial feasibility verdict
+
+**Context:** the owner chose further unofficial Music research and pointed to existing
+GitHub clients rather than accepting reduced official playlist functionality.
+
+**Correction:** inspected pinned Pear, Youtui/ytmapi-rs and Metrolist source. Pear
+attaches Web Audio to the provider page's media element; Youtui implements Rust Music
+library queries independently of its media downloaders. These are concrete technical
+precedents, despite the lack of an official full-feature Music API.
+
+**Response:** documented the custom-client versus remote-page-extension architectures,
+selected the Rust adapter/current-player combination as the leading investigation,
+and separated usable onboarding from library and playback verification. Recorded
+license, browser isolation, error-redaction and session-storage concerns rather than
+copying upstream security defaults.
+
+**Verification:** source inspection only, with pinned citations in
+`unofficial-music-feasibility.md`. No upstream app was executed, no secrets were
+collected, and no authenticated functionality or native acceptance is claimed.
+
+## 23. Real Music pages broke optimistic parser assumptions
+
+**Context:** implementing the approved public-browse vertical slice before handling
+account credentials.
+
+**Failures found:** global continuation-token discovery followed a playlist's unrelated
+section cursor. After fixing that, a large public playlist still failed because the
+upstream rich model required an artist/channel browse ID absent from one row.
+
+**Response:** scope cursors to result shelves. Normalize playlist rows using only the
+fields Malice needs, without inventing IDs or dropping duplicate/unavailable entries.
+Preserve queue occurrence indices rather than searching only by video ID.
+
+**Verification:** synthetic boundary/normalization tests, frontend sequence/retry tests,
+duplicate queue regression and live public search/album/playlist checks, including a
+100 + 100-track playlist. No authenticated, real-audio or macOS evidence is implied.
+
+## 24. Album search and cache invalidation failed real acceptance
+
+**Context:** the owner reported album lookup errors and roughly three-second playback
+startup after trying the native prototype.
+
+**How found:** expanded live coverage beyond the original album. “Frank Ocean Blonde”
+reproduced a whole-page parse failure from a result missing subtitle metadata. A trace
+through playback also found unused cover enrichment on the critical path and cache
+maintenance invalidating URLs for files it had not actually evicted.
+
+**Response:** normalize optional album-search fields; keep addressability validation.
+Skip cover enrichment for browse playback, preserve still-cached loopback sources and
+report exact native deletions. Add media/cover phase timings without exposing raw
+provider responses. Do not claim the complete-download architecture now streams.
+
+**Verification:** regression tests plus public live tests covering six album queries,
+11 album opens and existing search/playlist pagination. No measured real-audio startup
+improvement or macOS acceptance is claimed; cold downloads remain a known delay.
+
+## 25. A concurrency test codified the wrong visible behavior
+
+**Context:** the owner reported blurry covers and a superseded-request warning during
+rapid track switching.
+
+**Failure:** stale requests could write an aborted error while the latest request was
+loading; an existing test actually required that warning. Repeat-one's separate resume
+path also lacked a current-request guard. Meanwhile the player enlarged list-sized
+artwork and native code assumed the last thumbnail was the largest.
+
+**Response:** stale completion paths now return silently, and repeat work checks its
+request token before playing or reporting errors. Tests assert that old success/failure
+cannot replace a newer loading/error snapshot. Artwork is ranked by declared dimensions;
+only the large player's recognized square Google resize URLs request 1200-pixel covers,
+with original-image fallback and unchanged host restrictions.
+
+**Verification:** frontend/Rust regression tests and a public provider image decoded at
+1200 × 1200. No measured visual acceptance, native rapid-switch listening or macOS
+result is implied by those checks.

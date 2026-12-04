@@ -28,6 +28,8 @@ getrandom = "0.4.3"
 url = "2.5.9"
 ureq = "2"
 sha2 = "0.11.1"
+# Query builders/parsers only; network IO stays in our bounded, credential-free adapter.
+ytmapi-rs = { version = "=0.3.4", default-features = false, features = ["rustls"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

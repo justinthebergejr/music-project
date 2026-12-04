@@ -18,8 +18,10 @@ Why, concretely:
 
 Consequence: **cache-then-play.** `resolve_track` lets yt-dlp download into the app
 cache, then the webview plays a local URL. This gives native seeking, immune-to-expiry
-playback, a working analyser, and a free offline demo backup. Cost: a 1–2 s buffer on
-first play of a track.
+playback, a working analyser, and a free offline demo backup. Cost: the first play
+waits for extraction and the complete download; several seconds can occur. Browse
+playback skips unused cover enrichment. Valid warm sources survive cache maintenance;
+only successfully evicted files have their playback URLs invalidated.
 
 ## Layers
 
@@ -111,3 +113,21 @@ stale URL 404s.
 
 Accounts and sync, recommendations, plugins, pitch shifting, bundled ffmpeg, Intel
 macOS, WebGL shaders, OS media keys, output-device switching.
+
+## Music browse adapter (prototype)
+
+The later product direction prioritizes Music accounts; the original v1 account
+non-goal above is superseded by that direction, not evidence of implemented sign-in.
+See `music-browse-review.md` for the current scope and acceptance gaps.
+
+`features/music/useMusicBrowser` owns ephemeral result/navigation state and stale-request
+guards. `views/MusicBrowser` renders it; `core/platform/music` owns native invocation and
+validates normalized responses. Only the Rust `music_search` and `music_collection`
+commands reach `music.rs`, which uses pinned `ytmapi-rs` query builders/search/album
+parsers with a bounded credential-free transport and narrow playlist normalization.
+
+Browse tracks become ordinary YouTube Tracks. `PlayerController.playQueue(queue, index)`
+selects the desired occurrence, and the existing `resolveTrackSource` path resolves media
+on demand. Searching or changing collection pages never creates an audio element,
+downloads every track, or touches the animation loop. There is no account session,
+remote library mutation, persisted search/history or authenticated media resolution.
