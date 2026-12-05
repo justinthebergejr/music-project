@@ -53,28 +53,28 @@ describe('Library', () => {
   it('shows playlists grid on default tab', () => {
     const html = renderToStaticMarkup(<Library tracks={mockTracks} playlists={mockPlaylists} />);
     expect(html).toContain('My Playlist');
-    expect(html).toContain('playlist-grid');
+    expect(html).toContain('playlists-grid');
   });
 
   it('renders correct number of tab count badges', () => {
     const html = renderToStaticMarkup(<Library tracks={mockTracks} playlists={mockPlaylists} />);
     // Counts should be shown in tab labels
-    expect(html).toMatch(/Playlists\s+<span[^>]*>1<\/span>/);
-    expect(html).toMatch(/Songs\s+<span[^>]*>2<\/span>/);
-    expect(html).toMatch(/Artists\s+<span[^>]*>1<\/span>/);
-    expect(html).toMatch(/Albums\s+<span[^>]*>1<\/span>/);
+    expect(html).toMatch(/Playlists\s+<span[^>]*tab-badge[^>]*>1<\/span>/);
+    expect(html).toMatch(/Songs\s+<span[^>]*tab-badge[^>]*>2<\/span>/);
+    expect(html).toMatch(/Artists\s+<span[^>]*tab-badge[^>]*>1<\/span>/);
+    expect(html).toMatch(/Albums\s+<span[^>]*tab-badge[^>]*>1<\/span>/);
   });
 
   it('shows empty playlists state', () => {
     const html = renderToStaticMarkup(<Library tracks={[]} playlists={[]} />);
     // Active tab is playlists by default
-    expect(html).toContain('No playlists yet');
+    expect(html).toContain('No playlists');
   });
 
-  it('shows playlist card structure', () => {
+  it('shows playlist item structure', () => {
     const html = renderToStaticMarkup(<Library tracks={mockTracks} playlists={mockPlaylists} />);
-    expect(html).toContain('playlist-grid');
-    expect(html).toContain('playlist-card');
+    expect(html).toContain('playlists-grid');
+    expect(html).toContain('playlist-item');
     expect(html).toContain('My Playlist');
   });
 
@@ -93,7 +93,7 @@ describe('Library', () => {
   it('renders tabs as buttons with aria-current for navigation', () => {
     const html = renderToStaticMarkup(<Library tracks={mockTracks} playlists={mockPlaylists} />);
     expect(html).toContain('aria-current');
-    expect(html).toContain('library-tab');
+    expect(html).toContain('library-tab-btn');
   });
 
   it('renders with correct accessibility attributes', () => {
