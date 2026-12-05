@@ -3,15 +3,17 @@ import { CORAL_PALETTE, type ArtworkPalette } from '../core/theme/tokens';
 import type { Playlist } from '../core/library/types';
 
 /** Shared product frame. Diagnostics are content, not a second application shell. */
-export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE, onLikedSongsClick, onLibraryClick, playlists = [] }: {
+export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE, onLikedSongsClick, onLibraryClick, playlists = [], trackColor }: {
   children: ReactNode; player: ReactNode; toolbar?: ReactNode; status?: ReactNode;
   palette?: ArtworkPalette;
   onLikedSongsClick?: () => void;
   onLibraryClick?: () => void;
   playlists?: (Playlist & { color?: string })[];
+  trackColor?: string;
 }) {
+  const extractedColor = trackColor ? extractFirstColor(trackColor) : palette.accent;
   const style = {
-    '--accent': palette.accent, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft,
+    '--accent': extractedColor, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft,
   } as CSSProperties;
   return (
     <div className="product-shell" style={style}>
@@ -77,4 +79,10 @@ export function Icon({ name }: { name: IconName }) {
     list: <path d="M5 7h14M5 12h14M5 17h14M3 7h1M3 12h1M3 17h1" />,
   };
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
+function extractFirstColor(gradient: string): string {
+  // Extract first color from gradient like "linear-gradient(135deg, #E84C4C 0%, #D63E3E 100%)"
+  const match = gradient.match(/#[0-9A-Fa-f]{6}/);
+  return match ? match[0] : '#FF664D';
 }

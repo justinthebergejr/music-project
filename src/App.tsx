@@ -442,7 +442,7 @@ export default function App() {
         onRepeat={(mode) => player.setRepeat(mode)}
         currentTrack={currentTrack}
       />
-    } onLikedSongsClick={() => setLibraryTab('songs')} onLibraryClick={() => setLibraryTab('playlists')} playlists={demoPlaylists}>
+    } onLikedSongsClick={() => setLibraryTab('songs')} onLibraryClick={() => setLibraryTab('playlists')} playlists={demoPlaylists} trackColor={(currentTrack as any)?.color}>
       {view === 'library' ? (
         <Library 
           tracks={demoTracks} 
