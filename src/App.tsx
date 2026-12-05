@@ -196,6 +196,8 @@ export default function App() {
   const [volume, setVolume] = useState(1);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [view] = useState<'browser' | 'library'>('library');
+  const [libraryTab, setLibraryTab] = useState<'playlists' | 'songs' | 'artists' | 'albums'>('playlists');
+  const [currentTrack] = useState(demoTracks[0]); // Set to first track for demo
   const palette = CORAL_PALETTE;
   const account = useYouTubeAccount(isTauri());
   const music = useMusicBrowser(account.phase === 'connected');
@@ -414,14 +416,27 @@ export default function App() {
         <details className="license-notices"><summary>Licenses</summary><pre>{musicNotices}</pre></details>
       </Diagnostics>
     } player={
-      <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
+      <NowPlaying 
+        snapshot={snapshot} 
+        volume={volume} 
+        onTogglePlay={togglePlay}
         onSeek={(seconds) => player.seek(seconds)}
         onVolume={(value) => { player.setVolume(value); setVolume(value); }}
-        onPrevious={() => void player.previous()} onNext={() => void player.next()}
-        onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)} />
-    }>
+        onPrevious={() => void player.previous()} 
+        onNext={() => void player.next()}
+        onShuffle={(on) => player.setShuffle(on)} 
+        onRepeat={(mode) => player.setRepeat(mode)}
+        currentTrack={currentTrack}
+      />
+    } onLikedSongsClick={() => setLibraryTab('songs')} onLibraryClick={() => setLibraryTab('playlists')}>
       {view === 'library' ? (
-        <Library tracks={demoTracks} playlists={demoPlaylists} onPlayTrack={(trackId) => console.log('play:', trackId)} />
+        <Library 
+          tracks={demoTracks} 
+          playlists={demoPlaylists} 
+          onPlayTrack={(trackId) => console.log('play:', trackId)}
+          activeTab={libraryTab}
+          onTabChange={setLibraryTab}
+        />
       ) : (
         <>
           <Greeting />

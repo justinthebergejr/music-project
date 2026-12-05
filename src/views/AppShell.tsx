@@ -2,9 +2,11 @@ import type { CSSProperties, ReactNode } from 'react';
 import { CORAL_PALETTE, type ArtworkPalette } from '../core/theme/tokens';
 
 /** Shared product frame. Diagnostics are content, not a second application shell. */
-export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE }: {
+export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE, onLikedSongsClick, onLibraryClick }: {
   children: ReactNode; player: ReactNode; toolbar?: ReactNode; status?: ReactNode;
   palette?: ArtworkPalette;
+  onLikedSongsClick?: () => void;
+  onLibraryClick?: () => void;
 }) {
   const style = {
     '--accent': palette.accent, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft,
@@ -20,12 +22,12 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
           <a className="rail-link" href="#home" aria-label="Home" title="Home" aria-current="page">
             <Icon name="home" /> Home
           </a>
-          <a className="rail-link" href="#liked" aria-label="Liked Songs">
+          <button className="rail-link" onClick={onLikedSongsClick} style={{border: 'none', cursor: 'pointer', background: 'transparent'}}>
             <Icon name="checks" /> Liked Songs
-          </a>
-          <a className="rail-link" href="#library" aria-label="Your Library">
+          </button>
+          <button className="rail-link" onClick={onLibraryClick} style={{border: 'none', cursor: 'pointer', background: 'transparent'}}>
             <Icon name="play" /> Your Library
-          </a>
+          </button>
         </div>
         <div className="sidebar-section">
           <div className="sidebar-section-title">Recent Playlists</div>

@@ -3,9 +3,10 @@ import { Icon } from './AppShell';
 import { TrackArtwork } from './TrackArtwork';
 import type { CSSProperties } from 'react';
 import { formatTime } from '../core/player/formatTime';
+import type { Track } from '../core/library/types';
 
 export function NowPlaying({
-  snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
+  snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat, currentTrack,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -16,18 +17,20 @@ export function NowPlaying({
   onNext: () => void;
   onShuffle: (on: boolean) => void;
   onRepeat: (mode: RepeatMode) => void;
+  currentTrack?: Track;
 }) {
   const { track, state, positionSec, durationSec, shuffle, repeat, error } = snapshot;
-  const loaded = track !== null;
+  const displayTrack = track || currentTrack;
+  const loaded = track !== null || currentTrack !== undefined;
   const repeatNext: RepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
   return (
     <div className="now-playing">
       <div className="player-heading">Now Playing</div>
-      <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
+      <TrackArtwork url={displayTrack?.artUrl ?? null} title={displayTrack?.title ?? null} />
       <div className="player-meta">
-        <h2>{track?.title ?? 'No track'}</h2>
-        <p>{track?.artist ?? (loaded ? 'Unknown artist' : '—')}</p>
-        {loaded && <span className="source-label">{track.source === 'youtube' ? 'YouTube' : 'Local'}</span>}
+        <h2>{displayTrack?.title ?? 'No track'}</h2>
+        <p>{displayTrack?.artist ?? (loaded ? 'Unknown artist' : '—')}</p>
+        {loaded && displayTrack && <span className="source-label">{displayTrack.source === 'youtube' ? 'YouTube' : 'Local'}</span>}
       </div>
       <label className="sr-only" htmlFor="player-seek">Playback position</label>
       <input id="player-seek" className="scrubber" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}

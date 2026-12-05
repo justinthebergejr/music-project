@@ -17,13 +17,22 @@ export function Library({
   playlists = [],
   onPlayTrack,
   onPlaylist,
+  activeTab: propActiveTab,
+  onTabChange,
 }: {
   tracks?: Track[] | TrackWithColor[];
   playlists?: Playlist[] | PlaylistWithColor[];
   onPlayTrack?: (trackId: string) => void;
   onPlaylist?: (playlistId: string) => void;
+  activeTab?: LibraryTab;
+  onTabChange?: (tab: LibraryTab) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<LibraryTab>('playlists');
+  const [activeTab, setActiveTab] = useState<LibraryTab>(propActiveTab || 'playlists');
+
+  const handleTabChange = (tab: LibraryTab) => {
+    setActiveTab(tab);
+    onTabChange?.(tab);
+  };
 
   const songCount = tracks.length;
   const artistCount = new Set(tracks.map((t) => t.artist).filter(Boolean)).size;
@@ -49,7 +58,7 @@ export function Library({
           <button
             key={tab.id}
             className={`library-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-            onClick={() => setActiveTab(tab.id as LibraryTab)}
+            onClick={() => handleTabChange(tab.id as LibraryTab)}
             aria-current={activeTab === tab.id ? 'page' : undefined}
           >
             {tab.label} <span className="tab-badge">{tab.count}</span>
