@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Track, Playlist } from '../core/library/types';
 import { formatTime } from '../core/player/formatTime';
 
@@ -28,6 +28,12 @@ export function Library({
   onTabChange?: (tab: LibraryTab) => void;
 }) {
   const [activeTab, setActiveTab] = useState<LibraryTab>(propActiveTab || 'playlists');
+
+  useEffect(() => {
+    if (propActiveTab) {
+      setActiveTab(propActiveTab);
+    }
+  }, [propActiveTab]);
 
   const handleTabChange = (tab: LibraryTab) => {
     setActiveTab(tab);
@@ -125,10 +131,11 @@ function PlaylistsView({
             <div
               className="playlist-art"
               style={{ background: p.color || 'linear-gradient(135deg, #2d2436 0%, #3a3240 100%)' }}
-            ></div>
-            <div className="playlist-info">
-              <h3>{playlist.name}</h3>
-              <p>Playlist · You · {playlist.trackIds.length} songs</p>
+            >
+              <div className="playlist-info">
+                <h3>{playlist.name}</h3>
+                <p>Playlist · You · {playlist.trackIds.length} songs</p>
+              </div>
             </div>
             <button className="item-menu" aria-label={`Menu for ${playlist.name}`}>
               ···
