@@ -30,6 +30,9 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
           <button className="rail-link" onClick={onLibraryClick} style={{border: 'none', cursor: 'pointer', background: 'transparent'}}>
             <Icon name="play" /> Your Library
           </button>
+          <a className="rail-link" href="#equalizer" aria-label="Equalizer" title="Equalizer" style={{display: 'none'}}>
+            <Icon name="sliders" />
+          </a>
         </div>
         <div className="sidebar-section">
           <div className="sidebar-section-title">Playlists</div>
@@ -49,7 +52,7 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
       </nav>
       <header className="toolbar" id="source">{toolbar}</header>
       <main className="workspace" id="main-content" tabIndex={-1}>{children}</main>
-      <aside className="player-sidebar" aria-label="Now Playing">{player}</aside>
+      <aside className="player-sidebar" aria-label="Now Playing" id="equalizer">{player}</aside>
       <footer className="status-bar">{status}</footer>
     </div>
   );
