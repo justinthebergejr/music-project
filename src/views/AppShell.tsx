@@ -32,7 +32,7 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
   );
 }
 
-type IconName = 'home' | 'checks' | 'play' | 'pause' | 'previous' | 'next' | 'shuffle' | 'repeat' | 'folder' | 'sliders' | 'close';
+type IconName = 'home' | 'checks' | 'play' | 'pause' | 'previous' | 'next' | 'shuffle' | 'repeat' | 'folder' | 'sliders' | 'close' | 'grid' | 'list';
 
 export function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
@@ -47,6 +47,8 @@ export function Icon({ name }: { name: IconName }) {
     next: <><path d="M19 4v16M4 4l12 8-12 8z" /></>,
     shuffle: <><path d="M3 5h3c5 0 7 14 12 14h3M3 19h3c2 0 4-3 6-7s4-7 6-7h3m-4-3 4 3-4 3m0 8 4 3-4 3" /></>,
     repeat: <><path d="M3 10V8a3 3 0 0 1 3-3h14l-3-3m3 3-3 3M21 14v2a3 3 0 0 1-3 3H4l3 3m-3-3 3-3" /></>,
+    grid: <path d="M3 3h4v4H3zM9 3h4v4H9zM15 3h4v4h-4zM3 9h4v4H3zM9 9h4v4H9zM15 9h4v4h-4zM3 15h4v4H3zM9 15h4v4H9zM15 15h4v4h-4z" />,
+    list: <path d="M5 7h14M5 12h14M5 17h14M3 7h1M3 12h1M3 17h1" />,
   };
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
