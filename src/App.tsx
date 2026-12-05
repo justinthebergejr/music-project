@@ -17,10 +17,12 @@ import { Diagnostics } from './views/Diagnostics';
 import { CORAL_PALETTE } from './core/theme/tokens';
 import { Greeting } from './views/Greeting';
 import { MusicBrowser } from './views/MusicBrowser';
+import { Library } from './views/Library';
 import { LIBRARY_TITLES, LIKED_SONGS, useMusicBrowser } from './features/music/useMusicBrowser';
 import { useYouTubeAccount } from './features/account/useYouTubeAccount';
 import { AccountControl } from './views/AccountControl';
 import { musicTrack } from './core/music/types';
+import type { Track, Playlist } from './core/library/types';
 import musicNotices from '../docs/third-party-notices.md?raw';
 import {
   ChecklistPanel,
@@ -29,6 +31,153 @@ import {
   SourcePanel,
   VisualizerPanel,
 } from './views/SmokePanels';
+
+// Demo data with colors
+interface TrackWithColor extends Track {
+  color?: string;
+}
+
+interface PlaylistWithColor extends Playlist {
+  color?: string;
+}
+
+const demoTracks: TrackWithColor[] = [
+  {
+    id: 'yt:video1',
+    title: 'Afterglow Protocol',
+    artist: 'Velvet Static',
+    album: 'Low Light',
+    durationSec: 221,
+    source: 'youtube',
+    artUrl: null,
+    filePath: null,
+    addedAt: Date.now() - 14 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #E84C4C 0%, #D63E3E 100%)',
+  },
+  {
+    id: 'yt:video2',
+    title: 'Static Bloom',
+    artist: 'Velvet Static',
+    album: 'Static Bloom',
+    durationSec: 242,
+    source: 'youtube',
+    artUrl: null,
+    filePath: null,
+    addedAt: Date.now() - 17 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #E8734C 0%, #D65C3E 100%)',
+  },
+  {
+    id: 'yt:video3',
+    title: 'Paper Moons',
+    artist: 'Paper Moons',
+    album: 'Paper Moons',
+    durationSec: 192,
+    source: 'youtube',
+    artUrl: null,
+    filePath: null,
+    addedAt: Date.now() - 23 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #2E6BA8 0%, #1F4D7E 100%)',
+  },
+  {
+    id: 'yt:video4',
+    title: 'Glass Harbor',
+    artist: 'Glass Harbor',
+    album: 'Glass Harbor',
+    durationSec: 178,
+    source: 'youtube',
+    artUrl: null,
+    filePath: null,
+    addedAt: Date.now() - 26 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #2E8B6E 0%, #1F5A47 100%)',
+  },
+  {
+    id: 'yt:video5',
+    title: 'Midnight Atlas',
+    artist: 'Midnight Atlas',
+    album: 'Midnight Atlas',
+    durationSec: 270,
+    source: 'youtube',
+    artUrl: null,
+    filePath: null,
+    addedAt: Date.now() - 33 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #6B4E9C 0%, #4A335C 100%)',
+  },
+  {
+    id: 'local:track1',
+    title: 'Neon Orchard',
+    artist: 'Neon Orchard',
+    album: 'Neon Orchard',
+    durationSec: 204,
+    source: 'local',
+    artUrl: null,
+    filePath: '/Users/music/neon-orchard.mp3',
+    addedAt: Date.now() - 38 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #D4A241 0%, #A67D2F 100%)',
+  },
+  {
+    id: 'local:track2',
+    title: 'Low Tide',
+    artist: 'Low Tide Club',
+    album: 'Low Tide',
+    durationSec: 229,
+    source: 'local',
+    artUrl: null,
+    filePath: '/Users/music/low-tide.mp3',
+    addedAt: Date.now() - 45 * 24 * 60 * 60 * 1000,
+    color: 'linear-gradient(135deg, #2E8B9C 0%, #1F5A6E 100%)',
+  },
+];
+
+const demoPlaylists: PlaylistWithColor[] = [
+  {
+    id: 'playlist-1',
+    name: 'Liked Songs',
+    trackIds: ['yt:video1', 'yt:video2', 'yt:video3'],
+    color: 'linear-gradient(135deg, #E84C8C 0%, #D63E6E 100%)',
+  },
+  {
+    id: 'playlist-2',
+    name: 'Late Night Drive',
+    trackIds: ['yt:video2', 'yt:video4', 'local:track1'],
+    color: 'linear-gradient(135deg, #2E6BA8 0%, #1F4D7E 100%)',
+  },
+  {
+    id: 'playlist-3',
+    name: 'Gym Hype',
+    trackIds: ['yt:video1', 'yt:video5'],
+    color: 'linear-gradient(135deg, #2E8B6E 0%, #1F5A47 100%)',
+  },
+  {
+    id: 'playlist-4',
+    name: 'Focus Flow',
+    trackIds: ['yt:video3', 'yt:video4', 'local:track2'],
+    color: 'linear-gradient(135deg, #2E8B9C 0%, #1F5A6E 100%)',
+  },
+  {
+    id: 'playlist-5',
+    name: 'Sunday Slow',
+    trackIds: ['yt:video2', 'yt:video5', 'local:track1'],
+    color: 'linear-gradient(135deg, #6B4E9C 0%, #4A335C 100%)',
+  },
+  {
+    id: 'playlist-6',
+    name: 'Road Trip 2026',
+    trackIds: demoTracks.map((t) => t.id),
+    color: 'linear-gradient(135deg, #D4A241 0%, #A67D2F 100%)',
+  },
+  {
+    id: 'playlist-7',
+    name: 'Throwbacks',
+    trackIds: ['yt:video1', 'yt:video3', 'yt:video5'],
+    color: 'linear-gradient(135deg, #E8734C 0%, #D65C3E 100%)',
+  },
+  {
+    id: 'playlist-8',
+    name: 'Study Beats',
+    trackIds: ['yt:video4', 'local:track2', 'yt:video2'],
+    color: 'linear-gradient(135deg, #2E8B6E 0%, #1F5A47 100%)',
+  },
+];
 
 export default function App() {
   const { controller: player, snapshot } = usePlayer();
@@ -46,6 +195,7 @@ export default function App() {
   const [env, setEnv] = useState('');
   const [volume, setVolume] = useState(1);
   const [sourceError, setSourceError] = useState<string | null>(null);
+  const [view] = useState<'browser' | 'library'>('library');
   const palette = CORAL_PALETTE;
   const account = useYouTubeAccount(isTauri());
   const music = useMusicBrowser(account.phase === 'connected');
@@ -270,22 +420,28 @@ export default function App() {
         onPrevious={() => void player.previous()} onNext={() => void player.next()}
         onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)} />
     }>
-      <Greeting />
-      <MusicBrowser query={music.query} onQuery={music.setQuery} kind={music.kind}
-        onKind={music.changeKind} page={music.page} title={music.collection?.item.title
-          ?? (music.libraryKind ? LIBRARY_TITLES[music.libraryKind] : 'YouTube Music')}
-        collection={Boolean(music.collection)} busy={music.busy} error={music.error}
-        nativeAvailable={isTauri()} playbackAvailable={isTauri() && toolchain?.phase === 'ready'}
-        atLimit={music.atLimit} onSearch={music.search} onOpen={music.open} onBack={music.back}
-        onCancel={music.cancel} onMore={music.loadMore} onPlay={playMusic}
-        onRetry={music.retry} library={account.phase === 'connected' ? {
-          active: music.collection?.item.id === 'LM' ? 'liked' : music.libraryKind,
-          onOpen: music.library, onLiked: () => music.open(LIKED_SONGS),
-        } : undefined} account={
-          <AccountControl phase={account.phase} busy={account.busy} error={account.error}
-            nativeAvailable={isTauri()} onConnect={() => void account.connect()}
-            onCancel={account.cancel} onDisconnect={() => void account.disconnect()} />
-        } />
+      {view === 'library' ? (
+        <Library tracks={demoTracks} playlists={demoPlaylists} onPlayTrack={(trackId) => console.log('play:', trackId)} />
+      ) : (
+        <>
+          <Greeting />
+          <MusicBrowser query={music.query} onQuery={music.setQuery} kind={music.kind}
+            onKind={music.changeKind} page={music.page} title={music.collection?.item.title
+              ?? (music.libraryKind ? LIBRARY_TITLES[music.libraryKind] : 'YouTube Music')}
+            collection={Boolean(music.collection)} busy={music.busy} error={music.error}
+            nativeAvailable={isTauri()} playbackAvailable={isTauri() && toolchain?.phase === 'ready'}
+            atLimit={music.atLimit} onSearch={music.search} onOpen={music.open} onBack={music.back}
+            onCancel={music.cancel} onMore={music.loadMore} onPlay={playMusic}
+            onRetry={music.retry} library={account.phase === 'connected' ? {
+              active: music.collection?.item.id === 'LM' ? 'liked' : music.libraryKind,
+              onOpen: music.library, onLiked: () => music.open(LIKED_SONGS),
+            } : undefined} account={
+              <AccountControl phase={account.phase} busy={account.busy} error={account.error}
+                nativeAvailable={isTauri()} onConnect={() => void account.connect()}
+                onCancel={account.cancel} onDisconnect={() => void account.disconnect()} />
+            } />
+        </>
+      )}
       <div className="audio-panels">
           <VisualizerPanel canvasRef={canvasRef} peak={snapshot.state === 'playing' ? peak : 0} />
           <EqPanel gains={eq} onChange={updateBand} />

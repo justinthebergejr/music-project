@@ -13,16 +13,28 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
     <div className="product-shell" style={style}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav-rail" aria-label="Main navigation">
-        <a className="brand" href="#main-content" aria-label="Malice home">M</a>
-        <a className="rail-link" href="#source" aria-label="Playback home" title="Playback home" aria-current="page">
-          <Icon name="home" />
+        <a className="brand" href="#main-content" aria-label="Malice home">
+          <Icon name="home" /> Malice
         </a>
-        <a className="rail-link" href="#equalizer" aria-label="Equalizer" title="Equalizer">
-          <Icon name="sliders" />
-        </a>
-        <a className="rail-link" href="#music" aria-label="YouTube Music" title="YouTube Music">
-          <Icon name="play" />
-        </a>
+        <div className="sidebar-section">
+          <a className="rail-link" href="#home" aria-label="Home" title="Home" aria-current="page">
+            <Icon name="home" /> Home
+          </a>
+          <a className="rail-link" href="#liked" aria-label="Liked Songs">
+            <Icon name="checks" /> Liked Songs
+          </a>
+          <a className="rail-link" href="#library" aria-label="Your Library">
+            <Icon name="play" /> Your Library
+          </a>
+        </div>
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">Recent Playlists</div>
+          <div className="sidebar-playlist-item">Liked Songs</div>
+          <div className="sidebar-playlist-item">Late Night Drive</div>
+          <div className="sidebar-playlist-item">Gym Hype</div>
+          <div className="sidebar-playlist-item">Focus Flow</div>
+          <div className="sidebar-playlist-item">Sunday Slow</div>
+        </div>
       </nav>
       <header className="toolbar" id="source">{toolbar}</header>
       <main className="workspace" id="main-content" tabIndex={-1}>{children}</main>
