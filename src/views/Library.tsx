@@ -150,6 +150,7 @@ function PlaylistsView({
 
 function SongsView({
   tracks,
+  onPlayTrack,
 }: {
   tracks: Track[] | TrackWithColor[];
   onPlayTrack?: (id: string) => void;
@@ -187,11 +188,11 @@ function SongsView({
             return (
               <tr key={track.id}>
                 <td className="num">
-                  <button className="play-icon-btn" title={`Play ${track.title}`}>
+                  <button className="play-icon-btn" title={`Play ${track.title}`} onClick={() => onPlayTrack?.(track.id)}>
                     ▶
                   </button>
                 </td>
-                <td className="title-cell">
+                <td className="title-cell" onClick={() => onPlayTrack?.(track.id)} style={{ cursor: 'pointer' }}>
                   <div
                     className="song-art"
                     style={{

@@ -197,7 +197,7 @@ export default function App() {
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [view] = useState<'browser' | 'library'>('library');
   const [libraryTab, setLibraryTab] = useState<'playlists' | 'songs' | 'artists' | 'albums'>('playlists');
-  const [currentTrack] = useState(demoTracks[0]); // Set to first track for demo
+  const [currentTrack, setCurrentTrack] = useState(demoTracks[0]); // Set to first track for demo
   const palette = CORAL_PALETTE;
   const account = useYouTubeAccount(isTauri());
   const music = useMusicBrowser(account.phase === 'connected');
@@ -447,7 +447,10 @@ export default function App() {
         <Library 
           tracks={demoTracks} 
           playlists={demoPlaylists} 
-          onPlayTrack={(trackId) => console.log('play:', trackId)}
+          onPlayTrack={(trackId) => {
+            const track = demoTracks.find(t => t.id === trackId);
+            if (track) setCurrentTrack(track);
+          }}
           activeTab={libraryTab}
           onTabChange={setLibraryTab}
         />
