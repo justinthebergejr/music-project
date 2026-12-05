@@ -128,13 +128,27 @@ input[type='range']:disabled { cursor: default; opacity: 0.35; }
   border-radius: 4px;
   cursor: pointer;
   transition: all 150ms;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .sidebar-playlist-item:hover {
   color: var(--text);
-  background: var(--surface-hover);
+  background: rgba(255, 255, 255, 0.05);
+}
+.playlist-color-square {
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  background-size: cover;
+  background-position: center;
+}
+.sidebar-playlist-item span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .toolbar { 
   grid-column: 1 / -1; 
@@ -239,7 +253,25 @@ input[type='range']:disabled { cursor: default; opacity: 0.35; }
   display: flex;
   flex-direction: column;
 }
-.now-playing { padding: 25px 24px; }
+.now-playing { 
+  padding: 25px 24px;
+  background: #1a1a1e;
+  background-size: cover;
+  background-position: center;
+  position: relative;
+}
+.now-playing::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 0;
+}
+.now-playing > * {
+  position: relative;
+  z-index: 1;
+}
 .player-heading { margin-bottom: 24px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .track-artwork, .artwork-fallback {
   position: relative;

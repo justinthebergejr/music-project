@@ -1,12 +1,14 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { CORAL_PALETTE, type ArtworkPalette } from '../core/theme/tokens';
+import type { Playlist } from '../core/library/types';
 
 /** Shared product frame. Diagnostics are content, not a second application shell. */
-export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE, onLikedSongsClick, onLibraryClick }: {
+export function AppShell({ children, player, toolbar, status, palette = CORAL_PALETTE, onLikedSongsClick, onLibraryClick, playlists = [] }: {
   children: ReactNode; player: ReactNode; toolbar?: ReactNode; status?: ReactNode;
   palette?: ArtworkPalette;
   onLikedSongsClick?: () => void;
   onLibraryClick?: () => void;
+  playlists?: (Playlist & { color?: string })[];
 }) {
   const style = {
     '--accent': palette.accent, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft,
@@ -31,14 +33,18 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
         </div>
         <div className="sidebar-section">
           <div className="sidebar-section-title">Playlists</div>
-          <div className="sidebar-playlist-item">Liked Songs</div>
-          <div className="sidebar-playlist-item">Late Night Drive</div>
-          <div className="sidebar-playlist-item">Gym Hype</div>
-          <div className="sidebar-playlist-item">Focus Flow</div>
-          <div className="sidebar-playlist-item">Sunday Slow</div>
-          <div className="sidebar-playlist-item">Road Trip 2026</div>
-          <div className="sidebar-playlist-item">Throwbacks</div>
-          <div className="sidebar-playlist-item">Study Beats</div>
+          {playlists.map((playlist) => (
+            <div key={playlist.id} className="sidebar-playlist-item">
+              <div
+                className="playlist-color-square"
+                style={{
+                  background: (playlist as { color?: string }).color || 'linear-gradient(135deg, #2d2436 0%, #3a3240 100%)',
+                }}
+                aria-hidden="true"
+              />
+              <span>{playlist.name}</span>
+            </div>
+          ))}
         </div>
       </nav>
       <header className="toolbar" id="source">{toolbar}</header>

@@ -23,8 +23,9 @@ export function NowPlaying({
   const displayTrack = track || currentTrack;
   const loaded = track !== null || currentTrack !== undefined;
   const repeatNext: RepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
+  const trackColor = (displayTrack as any)?.color || undefined;
   return (
-    <div className="now-playing">
+    <div className="now-playing" style={trackColor ? { background: trackColor } : {}}>
       <div className="player-heading">Now Playing</div>
       <TrackArtwork url={displayTrack?.artUrl ?? null} title={displayTrack?.title ?? null} />
       <div className="player-meta">
