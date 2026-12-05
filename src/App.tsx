@@ -397,8 +397,22 @@ export default function App() {
 
   return (
     <AppShell palette={palette} toolbar={
-      <SourcePanel url={url} onUrlChange={setUrl} onResolve={resolveYouTube} onOpenLocal={openLocal}
-        busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={isTauri()} />
+      <div style={{display: 'flex', alignItems: 'center', gap: '12px', flex: 1}}>
+        <input 
+          type="text"
+          placeholder="Search music"
+          style={{
+            flex: 1,
+            maxWidth: '300px',
+            padding: '8px 12px',
+            background: 'var(--bg)',
+            border: '1px solid var(--hairline)',
+            borderRadius: '6px',
+            color: 'var(--text)',
+            fontSize: '12px'
+          }}
+        />
+      </div>
     } status={
       <Diagnostics environment={env} toolchain={toolchain} activity={busy ?? sourceError}
         onRecheck={recheck} nativeAvailable={isTauri()}>

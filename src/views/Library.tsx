@@ -73,12 +73,6 @@ export function Library({
       </div>
 
       <div className="library-toolbar">
-        <input
-          type="text"
-          placeholder="Filter library"
-          className="library-search"
-          aria-label="Filter library"
-        />
         <select className="library-sort" aria-label="Sort order">
           <option>Recently added</option>
           <option>Newest first</option>

@@ -30,12 +30,15 @@ export function AppShell({ children, player, toolbar, status, palette = CORAL_PA
           </button>
         </div>
         <div className="sidebar-section">
-          <div className="sidebar-section-title">Recent Playlists</div>
+          <div className="sidebar-section-title">Playlists</div>
           <div className="sidebar-playlist-item">Liked Songs</div>
           <div className="sidebar-playlist-item">Late Night Drive</div>
           <div className="sidebar-playlist-item">Gym Hype</div>
           <div className="sidebar-playlist-item">Focus Flow</div>
           <div className="sidebar-playlist-item">Sunday Slow</div>
+          <div className="sidebar-playlist-item">Road Trip 2026</div>
+          <div className="sidebar-playlist-item">Throwbacks</div>
+          <div className="sidebar-playlist-item">Study Beats</div>
         </div>
       </nav>
       <header className="toolbar" id="source">{toolbar}</header>

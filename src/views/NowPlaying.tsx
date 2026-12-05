@@ -32,6 +32,11 @@ export function NowPlaying({
         <p>{displayTrack?.artist ?? (loaded ? 'Unknown artist' : '—')}</p>
         {loaded && displayTrack && <span className="source-label">{displayTrack.source === 'youtube' ? 'YouTube' : 'Local'}</span>}
       </div>
+      {loaded && displayTrack && (
+        <div className="artist-bio">
+          <p>{displayTrack.artist} is an independent artist known for creating atmospheric and experimental music. Their unique sound blends electronic, ambient, and indie influences to create immersive sonic landscapes.</p>
+        </div>
+      )}
       <label className="sr-only" htmlFor="player-seek">Playback position</label>
       <input id="player-seek" className="scrubber" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}
         style={progressStyle(durationSec > 0 ? positionSec / durationSec : 0)}
