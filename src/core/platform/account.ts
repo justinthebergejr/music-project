@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { safeArtworkUrl } from '../library/artwork';
 
 /** All React knows about the account. Session material stays in Rust. */
 export type AccountPhase = 'disconnected' | 'connecting' | 'connected';
@@ -37,6 +38,19 @@ export const signIn = () => call('account_sign_in');
 export const signOut = () => call('account_sign_out');
 export async function cancelSignIn(): Promise<void> {
   await invoke('account_cancel_sign_in');
+}
+
+/** Display name and avatar for the profile button. Never session material. */
+export interface AccountProfile { name: string | null; photoUrl: string | null }
+
+export async function accountProfile(): Promise<AccountProfile> {
+  const raw = await invoke('account_profile');
+  if (!raw || typeof raw !== 'object') throw new Error('Account unavailable');
+  const value = raw as Record<string, unknown>;
+  return {
+    name: typeof value.name === 'string' && value.name.length <= 80 ? value.name : null,
+    photoUrl: safeArtworkUrl(value.photoUrl),
+  };
 }
 
 export function onAccountStatus(handler: (status: AccountStatus) => void): Promise<() => void> {

@@ -1,0 +1,33 @@
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isTauri } from './runtime';
+
+/**
+ * Windows draws Malice's own title bar controls. macOS keeps its native traffic lights
+ * over an overlay title bar (see `tauri.macos.conf.json`).
+ */
+export const isMac = typeof navigator !== 'undefined' && /Mac/u.test(navigator.userAgent);
+export const customWindowControls = () => isTauri() && !isMac;
+
+export const minimizeWindow = () => getCurrentWindow().minimize();
+export const toggleMaximizeWindow = () => getCurrentWindow().toggleMaximize();
+export const closeWindow = () => getCurrentWindow().close();
+
+export async function setFullscreenWindow(fullscreen: boolean): Promise<void> {
+  if (isTauri()) {
+    await getCurrentWindow().setFullscreen(fullscreen);
+    return;
+  }
+  if (typeof document === 'undefined') return;
+  if (fullscreen && !document.fullscreenElement) {
+    await document.documentElement.requestFullscreen?.().catch(() => undefined);
+  } else if (!fullscreen && document.fullscreenElement) {
+    await document.exitFullscreen?.().catch(() => undefined);
+  }
+}
+
+export async function isFullscreenWindow(): Promise<boolean> {
+  if (isTauri()) {
+    try { return await getCurrentWindow().isFullscreen(); } catch { return false; }
+  }
+  return typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+}

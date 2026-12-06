@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest';
-import { accountError, parseAccountStatus } from './account';
+import { expect, it, vi } from 'vitest';
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+import { accountError, accountProfile, parseAccountStatus } from './account';
 
 it('accepts only the sanitized status shape', () => {
   expect(parseAccountStatus({ phase: 'connected' })).toEqual({ phase: 'connected' });
@@ -14,4 +15,12 @@ it('passes through known errors and hides anything else', () => {
   expect(accountError(new Error('Sign-in cancelled'))).toBe('Sign-in cancelled');
   expect(accountError('cookie SAPISID=abc rejected')).toBe('Account unavailable');
   expect(accountError(42)).toBe('Account unavailable');
+});
+
+it('reads only a display name and an allowlisted avatar URL', async () => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  vi.mocked(invoke).mockResolvedValueOnce({ name: 'Sam', photoUrl: 'https://yt3.googleusercontent.com/a', cookie: 'x' });
+  expect(await accountProfile()).toEqual({ name: 'Sam', photoUrl: 'https://yt3.googleusercontent.com/a' });
+  vi.mocked(invoke).mockResolvedValueOnce({ name: 7, photoUrl: 'https://evil.test/a' });
+  expect(await accountProfile()).toEqual({ name: null, photoUrl: null });
 });

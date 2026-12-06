@@ -51,3 +51,10 @@ copyright lines). Their transitive dependencies are recorded in `package-lock.js
 - `sha1_smol` 1.0.1 (BSD-3-Clause), Copyright (c) 2018, the respective contributors.
 
 The full dependency graph is in `src-tauri/Cargo.lock`.
+
+## App mark: Space Grotesk
+
+The lowercase "m" in the app icon (`src-tauri/icons`) and the sidebar "malice"
+wordmark (`LogoWordmark` in `src/views/Icon.tsx`) are Bold glyph outlines from Space Grotesk,
+Copyright 2020 The Space Grotesk Project Authors, licensed under the SIL Open Font
+License 1.1. <https://github.com/floriankarsten/space-grotesk>

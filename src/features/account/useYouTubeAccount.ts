@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  accountError, accountStatus, cancelSignIn, onAccountStatus, signIn, signOut, type AccountPhase,
+  accountError, accountProfile, accountStatus, cancelSignIn, onAccountStatus, signIn, signOut,
+  type AccountPhase, type AccountProfile,
 } from '../../core/platform/account';
 
 export function useYouTubeAccount(nativeAvailable: boolean) {
   const [phase, setPhase] = useState<AccountPhase>('disconnected');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
 
   useEffect(() => {
     if (!nativeAvailable) return;
@@ -15,6 +17,14 @@ export function useYouTubeAccount(nativeAvailable: boolean) {
     accountStatus().then((status) => { if (active) setPhase(status.phase); }).catch(() => undefined);
     return () => { active = false; void unlisten.then((stop) => stop()); };
   }, [nativeAvailable]);
+
+  // The avatar is cosmetic: a failed read leaves the generic profile icon.
+  useEffect(() => {
+    if (phase !== 'connected') { setProfile(null); return; }
+    let active = true;
+    accountProfile().then((value) => { if (active) setProfile(value); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [phase]);
 
   const run = useCallback(async (work: () => Promise<{ phase: AccountPhase }>) => {
     setBusy(true);
@@ -32,7 +42,7 @@ export function useYouTubeAccount(nativeAvailable: boolean) {
   }, []);
 
   return {
-    phase, busy, error,
+    phase, busy, error, profile,
     connect: () => run(signIn),
     disconnect: () => run(signOut),
     cancel: () => { void cancelSignIn().catch(() => undefined); },

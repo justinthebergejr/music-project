@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { PlayerSnapshot } from '../core/player/types';
 import { AppShell } from './AppShell';
 import { NowPlaying } from './NowPlaying';
+import { SideNav } from './SideNav';
 
 const empty: PlayerSnapshot = {
   state: 'idle', track: null, positionSec: 0, durationSec: 0,
@@ -16,11 +17,15 @@ function player(snapshot = empty) {
 
 describe('smoke-test product baseline', () => {
   it('provides a shared navigation/content/right-player frame with a keyboard skip link', () => {
-    const html = renderToStaticMarkup(<AppShell player={player()}><section id="source">Source</section></AppShell>);
+    const html = renderToStaticMarkup(<AppShell player={player()}
+      nav={<SideNav expanded={false} onToggle={vi.fn()} route={{ name: 'home' }} onNavigate={vi.fn()}
+        playlists={[]} onOpenPlaylist={vi.fn()} connected={false} />}>
+      <section id="source">Source</section>
+    </AppShell>);
     expect(html).toContain('aria-label="Main navigation"');
     expect(html).toContain('href="#main-content"');
     expect(html).toContain('aria-label="Now Playing"');
-    expect(html).toContain('href="#equalizer"');
+    expect(html).toContain('<span class="nav-label">Settings</span>');
     expect(html).toContain('--accent:#ff664d');
   });
 

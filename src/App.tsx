@@ -1,189 +1,57 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
 import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
 import { DEFAULT_CACHE_CAP_BYTES, cacheEvict } from './core/platform/cache';
+import { browseMusic } from './core/platform/music';
+import { copyText, musicUrl, openExternal } from './core/platform/links';
 import type { ToolchainStatus } from './core/platform/toolchain';
+import { isTauri } from './core/platform/runtime';
+import { musicTrack, type MusicItem } from './core/music/types';
+import type { Track } from './core/library/types';
+import { CORAL_PALETTE } from './core/theme/tokens';
 import { usePlayer } from './features/player/usePlayer';
+import { useMusicVideo } from './features/player/useMusicVideo';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
 import { useToolchainStatus } from './features/smoke/useToolchainStatus';
 import { INITIAL_CHECKS, type Check, type CheckState } from './features/smoke/checks';
-import { AppShell } from './views/AppShell';
-import { NowPlaying } from './views/NowPlaying';
-import { isTauri } from './core/platform/runtime';
-import { Diagnostics } from './views/Diagnostics';
-import { CORAL_PALETTE } from './core/theme/tokens';
-import { Greeting } from './views/Greeting';
-import { MusicBrowser } from './views/MusicBrowser';
-import { Library } from './views/Library';
-import { LIBRARY_TITLES, LIKED_SONGS, useMusicBrowser } from './features/music/useMusicBrowser';
 import { useYouTubeAccount } from './features/account/useYouTubeAccount';
-import { AccountControl } from './views/AccountControl';
-import { musicTrack } from './core/music/types';
-import type { Track, Playlist } from './core/library/types';
+import { LIKED_SONGS, useAccountLibrary } from './features/library/useAccountLibrary';
+import { useNavigation, type SearchFilter } from './features/navigation/useNavigation';
+import { useHome } from './features/music/useHome';
+import { AppShell } from './views/AppShell';
+import { NowPlaying, type PlayerSheet, type VideoView } from './views/NowPlaying';
+import { TitleBar } from './views/TitleBar';
+import { SideNav } from './views/SideNav';
+import { AccountButton } from './views/AccountButton';
+import { ContextMenu, type MenuGroup, type MenuRequest } from './views/ContextMenu';
+import { MusicContext, type MusicActions } from './views/MusicContext';
+import { albumItem, artistItem } from './views/media';
+import { Diagnostics } from './views/Diagnostics';
+import { ChecklistPanel, EqPanel, LogPanel, SourcePanel, VisualizerPanel } from './views/SmokePanels';
+import { HomePage } from './views/pages/HomePage';
+import { LibraryPage } from './views/pages/LibraryPage';
+import { SearchPage } from './views/pages/SearchPage';
+import { ArtistPage, DiscographyPage } from './views/pages/ArtistPage';
+import { CollectionPage } from './views/pages/CollectionPage';
+import { SettingsPage } from './views/pages/SettingsPage';
 import musicNotices from '../docs/third-party-notices.md?raw';
-import {
-  ChecklistPanel,
-  EqPanel,
-  LogPanel,
-  SourcePanel,
-  VisualizerPanel,
-} from './views/SmokePanels';
 
-// Demo data with colors
-interface TrackWithColor extends Track {
-  color?: string;
+const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
+
+function stored(key: string, fallback: boolean): boolean {
+  try { const value = localStorage.getItem(key); return value === null ? fallback : value === '1'; } catch { return fallback; }
 }
-
-interface PlaylistWithColor extends Playlist {
-  color?: string;
+function store(key: string, value: boolean) {
+  try { localStorage.setItem(key, value ? '1' : '0'); } catch { /* preference only */ }
 }
-
-const demoTracks: TrackWithColor[] = [
-  {
-    id: 'yt:video1',
-    title: 'Afterglow Protocol',
-    artist: 'Velvet Static',
-    album: 'Low Light',
-    durationSec: 221,
-    source: 'youtube',
-    artUrl: null,
-    filePath: null,
-    addedAt: Date.now() - 14 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #E84C4C 0%, #D63E3E 100%)',
-  },
-  {
-    id: 'yt:video2',
-    title: 'Static Bloom',
-    artist: 'Velvet Static',
-    album: 'Static Bloom',
-    durationSec: 242,
-    source: 'youtube',
-    artUrl: null,
-    filePath: null,
-    addedAt: Date.now() - 17 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #E8734C 0%, #D65C3E 100%)',
-  },
-  {
-    id: 'yt:video3',
-    title: 'Paper Moons',
-    artist: 'Paper Moons',
-    album: 'Paper Moons',
-    durationSec: 192,
-    source: 'youtube',
-    artUrl: null,
-    filePath: null,
-    addedAt: Date.now() - 23 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #2E6BA8 0%, #1F4D7E 100%)',
-  },
-  {
-    id: 'yt:video4',
-    title: 'Glass Harbor',
-    artist: 'Glass Harbor',
-    album: 'Glass Harbor',
-    durationSec: 178,
-    source: 'youtube',
-    artUrl: null,
-    filePath: null,
-    addedAt: Date.now() - 26 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #2E8B6E 0%, #1F5A47 100%)',
-  },
-  {
-    id: 'yt:video5',
-    title: 'Midnight Atlas',
-    artist: 'Midnight Atlas',
-    album: 'Midnight Atlas',
-    durationSec: 270,
-    source: 'youtube',
-    artUrl: null,
-    filePath: null,
-    addedAt: Date.now() - 33 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #6B4E9C 0%, #4A335C 100%)',
-  },
-  {
-    id: 'local:track1',
-    title: 'Neon Orchard',
-    artist: 'Neon Orchard',
-    album: 'Neon Orchard',
-    durationSec: 204,
-    source: 'local',
-    artUrl: null,
-    filePath: '/Users/music/neon-orchard.mp3',
-    addedAt: Date.now() - 38 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #D4A241 0%, #A67D2F 100%)',
-  },
-  {
-    id: 'local:track2',
-    title: 'Low Tide',
-    artist: 'Low Tide Club',
-    album: 'Low Tide',
-    durationSec: 229,
-    source: 'local',
-    artUrl: null,
-    filePath: '/Users/music/low-tide.mp3',
-    addedAt: Date.now() - 45 * 24 * 60 * 60 * 1000,
-    color: 'linear-gradient(135deg, #2E8B9C 0%, #1F5A6E 100%)',
-  },
-];
-
-const demoPlaylists: PlaylistWithColor[] = [
-  {
-    id: 'playlist-1',
-    name: 'Liked Songs',
-    trackIds: ['yt:video1', 'yt:video2', 'yt:video3'],
-    color: 'linear-gradient(135deg, #E84C8C 0%, #D63E6E 100%)',
-  },
-  {
-    id: 'playlist-2',
-    name: 'Late Night Drive',
-    trackIds: ['yt:video2', 'yt:video4', 'local:track1'],
-    color: 'linear-gradient(135deg, #2E6BA8 0%, #1F4D7E 100%)',
-  },
-  {
-    id: 'playlist-3',
-    name: 'Gym Hype',
-    trackIds: ['yt:video1', 'yt:video5'],
-    color: 'linear-gradient(135deg, #2E8B6E 0%, #1F5A47 100%)',
-  },
-  {
-    id: 'playlist-4',
-    name: 'Focus Flow',
-    trackIds: ['yt:video3', 'yt:video4', 'local:track2'],
-    color: 'linear-gradient(135deg, #2E8B9C 0%, #1F5A6E 100%)',
-  },
-  {
-    id: 'playlist-5',
-    name: 'Sunday Slow',
-    trackIds: ['yt:video2', 'yt:video5', 'local:track1'],
-    color: 'linear-gradient(135deg, #6B4E9C 0%, #4A335C 100%)',
-  },
-  {
-    id: 'playlist-6',
-    name: 'Road Trip 2026',
-    trackIds: demoTracks.map((t) => t.id),
-    color: 'linear-gradient(135deg, #D4A241 0%, #A67D2F 100%)',
-  },
-  {
-    id: 'playlist-7',
-    name: 'Throwbacks',
-    trackIds: ['yt:video1', 'yt:video3', 'yt:video5'],
-    color: 'linear-gradient(135deg, #E8734C 0%, #D65C3E 100%)',
-  },
-  {
-    id: 'playlist-8',
-    name: 'Study Beats',
-    trackIds: ['yt:video4', 'local:track2', 'yt:video2'],
-    color: 'linear-gradient(135deg, #2E8B6E 0%, #1F5A47 100%)',
-  },
-];
 
 export default function App() {
   const { controller: player, snapshot } = usePlayer();
   const engineRef = useRef(getAudioEngine());
   const engine = engineRef.current;
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const visualizerRef = useRef<CanvasVisualizer | null>(null);
   const evictedTrackRef = useRef<string | null>(null);
 
@@ -195,21 +63,45 @@ export default function App() {
   const [env, setEnv] = useState('');
   const [volume, setVolume] = useState(1);
   const [sourceError, setSourceError] = useState<string | null>(null);
-  const [view] = useState<'browser' | 'library'>('library');
-  const [libraryTab, setLibraryTab] = useState<'playlists' | 'songs' | 'artists' | 'albums'>('playlists');
-  const [currentTrack, setCurrentTrack] = useState(demoTracks[0]); // Set to first track for demo
-  const palette = CORAL_PALETTE;
-  const account = useYouTubeAccount(isTauri());
-  const music = useMusicBrowser(account.phase === 'connected');
+  const [navExpanded, setNavExpanded] = useState(() => stored('malice.nav.expanded', false));
+  const [playerCollapsed, setPlayerCollapsed] = useState(() => stored('malice.player.collapsed', false));
+  const [sheet, setSheet] = useState<PlayerSheet>('none');
+  const [videoMode, setVideoMode] = useState(false);
+  const [videoView, setVideoView] = useState<VideoView>('inline');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<SearchFilter>('all');
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const playMusic = (index: number) => {
-    const items = music.page?.items ?? [];
-    const playable = items.map((item, originalIndex) => ({ item, originalIndex }))
-      .filter(({ item }) => item.kind === 'song' && item.available);
-    const queueIndex = index < 0 ? 0 : playable.findIndex(({ originalIndex }) => originalIndex === index);
-    const queue = playable.map(({ item }) => musicTrack(item));
-    void player.playQueue(queue, queueIndex).catch(() => note('Music playback failed'));
-  };
+  const nav = useNavigation();
+  const { route, go } = nav;
+  const palette = CORAL_PALETTE;
+  const native = isTauri();
+  const account = useYouTubeAccount(native);
+  const connected = account.phase === 'connected';
+  const library = useAccountLibrary(connected);
+  const home = useHome(native, connected);
+  // In video mode the song plays from its music video's own audio, so picture and sound
+  // come from the same recording (videos often have different edits than album tracks).
+  const [swap, setSwap] = useState<{ original: Track; videoTrackId: string } | null>(null);
+  const song = swap && snapshot.track?.id === swap.videoTrackId ? swap.original : snapshot.track;
+  const musicVideo = useMusicVideo(song, videoMode && native);
+  useEffect(() => {
+    const track = snapshot.track;
+    if (!track) return;
+    if (swap && track.id !== swap.videoTrackId && track.id !== swap.original.id) { setSwap(null); return; }
+    if (videoMode && !swap && musicVideo.status === 'ready' && musicVideo.videoId && track.id === song?.id) {
+      const target = `yt:${musicVideo.videoId}`;
+      if (target === track.id) return; // already playing the video's own audio
+      setSwap({ original: track, videoTrackId: target });
+      void player.replaceCurrent({ ...track, id: target, durationSec: 0 }, player.currentTime())
+        .catch(() => setNotice('Music video audio failed'));
+    } else if (!videoMode && swap && track.id === swap.videoTrackId) {
+      const { original } = swap;
+      setSwap(null);
+      void player.replaceCurrent(original, player.currentTime()).catch(() => setNotice('Track audio failed'));
+    }
+  }, [musicVideo.status, musicVideo.videoId, player, snapshot.track, song?.id, swap, videoMode]);
 
   const note = useCallback((line: string) => {
     setLog((previous) => [`${new Date().toLocaleTimeString()}  ${line}`, ...previous].slice(0, 60));
@@ -219,28 +111,41 @@ export default function App() {
     setChecks((previous) => previous.map((check) => (check.id === id ? { ...check, state, detail } : check)));
   }, []);
 
-  // The controller owns the audio element; this component owns only the canvas.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   useEffect(() => {
     setCheck('graph', 'pass', `${engine.ctx.state} · ${engine.ctx.sampleRate} Hz`);
     setEnv(
-      `${isTauri() ? (navigator.userAgent.includes('Mac') ? 'WKWebView' : 'WebView2') : 'Browser preview'} · ${engine.ctx.sampleRate / 1000} kHz`,
+      `${native ? (navigator.userAgent.includes('Mac') ? 'WKWebView' : 'WebView2') : 'Browser preview'} · ${engine.ctx.sampleRate / 1000} kHz`,
     );
+  }, [engine, native, setCheck]);
 
-    const canvas = canvasRef.current;
+  // The visualizer lives in Settings. Its canvas mounts and unmounts with that page, so
+  // the visualizer (and its own animation loop) is created and disposed with it.
+  // What is actually audible: the element's position minus the audio graph's output
+  // latency. The music video follows this, not the decoder position.
+  const heardTime = useCallback(() => {
+    const latency = (engine.ctx.outputLatency || 0) + (engine.ctx.baseLatency || 0);
+    return Math.max(0, player.currentTime() - latency);
+  }, [engine, player]);
+
+  const playingRef = useRef(false);
+  playingRef.current = snapshot.state === 'playing';
+  const attachCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
+    visualizerRef.current?.dispose();
+    visualizerRef.current = null;
     if (!canvas) return;
     const visualizer = new CanvasVisualizer(canvas, engine.analyser, engine.ctx);
+    visualizer.setAccent(palette.accent);
+    visualizer.setPlaying(playingRef.current);
     visualizer.start();
     visualizerRef.current = visualizer;
-
-    return () => {
-      visualizer.dispose();
-      visualizerRef.current = null;
-    };
-  }, [engine, setCheck]);
-
-  useEffect(() => {
-    visualizerRef.current?.setAccent(palette.accent);
-  }, [palette.accent]);
+  }, [engine, palette.accent]);
+  useEffect(() => () => { visualizerRef.current?.dispose(); visualizerRef.current = null; }, []);
 
   useEffect(() => {
     visualizerRef.current?.setPlaying(snapshot.state === 'playing');
@@ -260,6 +165,7 @@ export default function App() {
   );
 
   const { status: toolchain, recheck } = useToolchainStatus(applyToolchain, note);
+  const canPlay = native && toolchain?.phase === 'ready';
 
   const onAnalyserResult = useCallback(
     (peak: number) => {
@@ -285,8 +191,8 @@ export default function App() {
     });
   }, [note, snapshot.state, snapshot.track]);
 
-  const resolveYouTube = useCallback(async () => {
-    const target = url.trim();
+  const resolveYouTube = useCallback(async (target: string) => {
+    target = target.trim();
     if (!target) return;
     setBusy('Resolving…');
     setSourceError(null);
@@ -314,12 +220,13 @@ export default function App() {
       }
     } catch (error) {
       setSourceError('Resolution failed');
+      setNotice('Link could not be played');
       setCheck('resolve', 'fail', String(error));
       note(`resolve failed: ${String(error)}`);
     } finally {
       setBusy(null);
     }
-  }, [engine, note, player, setCheck, url]);
+  }, [engine, note, player, setCheck]);
 
   const openLocal = useCallback(async () => {
     setBusy('Opening…');
@@ -395,89 +302,215 @@ export default function App() {
     [engine],
   );
 
+  // ---- Music actions shared by every view -------------------------------------------
+
+  const playItems = useCallback((items: MusicItem[], index: number, shuffle = false) => {
+    const playable = items.map((item, original) => ({ item, original }))
+      .filter(({ item }) => item.kind === 'song' && item.available);
+    if (!playable.length) return;
+    const queue = playable.map(({ item }) => musicTrack(item));
+    let start = Math.max(0, playable.findIndex(({ original }) => original === index));
+    // Shuffle buttons turn shuffle on; plain Play keeps the user's current setting.
+    if (shuffle) { start = Math.floor(Math.random() * queue.length); player.setShuffle(true); }
+    void player.playQueue(queue, start).catch(() => note('Music playback failed'));
+  }, [note, player]);
+
+  const tracksOf = useCallback(async (item: MusicItem) => {
+    if (item.kind === 'song') return [item];
+    if (item.kind === 'artist') return [];
+    return (await browseMusic(item.id, item.kind)).items;
+  }, []);
+
+  const playCollection = useCallback((item: MusicItem, shuffle = false) => {
+    setNotice(null);
+    tracksOf(item).then((items) => {
+      if (!items.some((entry) => entry.kind === 'song' && entry.available)) { setNotice('Nothing playable'); return; }
+      playItems(items, 0, shuffle);
+    }, (error: unknown) => setNotice(error instanceof Error ? error.message : 'Music unavailable'));
+  }, [playItems, tracksOf]);
+
+  const enqueue = useCallback((item: MusicItem, position: 'next' | 'end') => {
+    tracksOf(item).then((items) => {
+      const tracks = items.filter((entry) => entry.kind === 'song' && entry.available).map(musicTrack);
+      if (!tracks.length) { setNotice('Nothing playable'); return; }
+      void player.enqueue(tracks, position);
+      setNotice(position === 'next' ? 'Playing next' : 'Added to queue');
+    }, (error: unknown) => setNotice(error instanceof Error ? error.message : 'Music unavailable'));
+  }, [player, tracksOf]);
+
+  const openItem = useCallback((item: MusicItem) => {
+    if (item.kind === 'artist') go({ name: 'artist', id: item.id, title: item.title });
+    else if (item.kind === 'album' || item.kind === 'playlist') go({ name: 'collection', item });
+    else if (canPlay && item.available) playItems([item], 0);
+  }, [canPlay, go, playItems]);
+
+  const openMenu = useCallback((event: MouseEvent, item: MusicItem, context?: MusicItem[]) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const target = event.currentTarget as HTMLElement;
+    const rect = target.getBoundingClientRect();
+    const fromButton = event.type === 'click';
+    const link = musicUrl(item);
+    const playable = canPlay && item.available && item.kind !== 'artist';
+    const groups: MenuGroup[] = [];
+    if (item.kind === 'song') {
+      groups.push([
+        { label: 'Play', icon: 'play', disabled: !playable, onSelect: () => context ? playItems(context, context.indexOf(item)) : playItems([item], 0) },
+        { label: 'Play next', icon: 'queue-next', disabled: !playable, onSelect: () => enqueue(item, 'next') },
+        { label: 'Add to queue', icon: 'queue', disabled: !playable, onSelect: () => enqueue(item, 'end') },
+      ]);
+      const artists = (item.artists ?? []).slice(0, 4);
+      groups.push([
+        ...artists.map((artist) => ({
+          label: artists.length > 1 ? `Go to ${artist.name}` : 'Go to artist', icon: 'artist' as const,
+          onSelect: () => openItem(artistItem(artist)),
+        })),
+        ...(item.albumId && item.album ? [{
+          label: 'Go to album', icon: 'album' as const,
+          onSelect: () => openItem(albumItem(item.albumId!, item.album!, item.artist, item.artUrl)),
+        }] : []),
+      ]);
+    } else if (item.kind === 'artist') {
+      groups.push([{ label: 'Go to artist', icon: 'artist', onSelect: () => openItem(item) }]);
+    } else {
+      groups.push([
+        { label: 'Play', icon: 'play', disabled: !playable, onSelect: () => playCollection(item) },
+        item.kind === 'playlist'
+          ? { label: 'Shuffle play', icon: 'shuffle', disabled: !playable, onSelect: () => playCollection(item, true) }
+          : { label: 'Play next', icon: 'queue-next', disabled: !playable, onSelect: () => enqueue(item, 'next') },
+        { label: 'Add to queue', icon: 'queue', disabled: !playable, onSelect: () => enqueue(item, 'end') },
+      ]);
+      groups.push([{ label: item.kind === 'album' ? 'Go to album' : 'Open playlist', icon: item.kind === 'album' ? 'album' : 'list', onSelect: () => openItem(item) }]);
+    }
+    if (link) {
+      groups.push([
+        { label: 'Copy link', icon: 'link', onSelect: () => void copyText(link).then(() => setNotice('Link copied'), () => setNotice('Copy failed')) },
+        { label: 'Open in YouTube Music', icon: 'external', onSelect: () => void openExternal(link).catch(() => setNotice('Could not open link')) },
+      ]);
+    }
+    setMenu({
+      x: fromButton ? rect.right - 4 : event.clientX, y: fromButton ? rect.bottom + 4 : event.clientY,
+      label: item.title, groups,
+    });
+  }, [canPlay, enqueue, openItem, playCollection, playItems]);
+
+  const currentId = song?.id.startsWith('yt:') ? song.id.slice(3) : null;
+  const actions: MusicActions = {
+    canPlay, currentId, playing: snapshot.state === 'playing',
+    playItems, playCollection, enqueue, open: openItem, menu: openMenu,
+  };
+
+  const submitSearch = () => {
+    const text = query.trim();
+    if (!text) return;
+    if (YOUTUBE_URL.test(text)) {
+      if (!canPlay) { setNotice(native ? 'Playback is not ready' : 'Desktop app required'); return; }
+      void resolveYouTube(text);
+      return;
+    }
+    go({ name: 'search', query: text, filter });
+  };
+
+  const signIn = {
+    nativeAvailable: native, busy: account.busy, phase: account.phase, error: account.error,
+    onConnect: () => void account.connect(),
+  };
+
+  const page = (() => {
+    switch (route.name) {
+      case 'home':
+        return <HomePage home={home} connected={connected} signIn={signIn}
+          name={account.profile?.name?.split(/\s+/u)[0] ?? null} track={snapshot.track}
+          progress={snapshot.durationSec > 0 ? snapshot.positionSec / snapshot.durationSec : 0}
+          playing={snapshot.state === 'playing' || snapshot.state === 'loading'} onTogglePlay={togglePlay} />;
+      case 'library':
+        return <LibraryPage tab={route.tab} onTab={(tab) => go({ name: 'library', tab }, true)}
+          sections={library.sections} onMore={library.more} onRetry={library.reload} connected={connected} signIn={signIn} />;
+      case 'search':
+        return <SearchPage query={route.query} filter={route.filter} nativeAvailable={native}
+          onFilter={(value) => { setFilter(value); go({ ...route, filter: value }, true); }} />;
+      case 'artist':
+        return <ArtistPage key={route.id} id={route.id} title={route.title}
+          onDiscography={(releases) => go({ name: 'discography', id: route.id, title: route.title, releases })} />;
+      case 'discography':
+        return <DiscographyPage key={route.id} id={route.id} title={route.title} initial={route.releases}
+          onBack={() => go({ name: 'artist', id: route.id, title: route.title })} />;
+      case 'collection':
+        return <CollectionPage key={route.item.id} item={route.item} />;
+      case 'settings':
+        return <SettingsPage phase={account.phase} profile={account.profile} busy={account.busy} nativeAvailable={native}
+          onConnect={() => void account.connect()} onDisconnect={() => void account.disconnect()}
+          audio={<>
+            <VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />
+            <EqPanel gains={eq} onChange={updateBand} />
+          </>}
+          source={<SourcePanel url={url} onUrlChange={setUrl} onResolve={() => void resolveYouTube(url)}
+            onOpenLocal={() => void openLocal()} busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={native} />}
+          diagnostics={
+            <Diagnostics environment={env} toolchain={toolchain} activity={busy ?? sourceError}
+              onRecheck={recheck} nativeAvailable={native}>
+              <div className="test-actions">
+                <button onClick={() => void seekTest().catch((error) => {
+                  setCheck('seek', 'fail', String(error));
+                  note(`seek failed: ${String(error)}`);
+                })} disabled={!snapshot.track || snapshot.state === 'loading'}>Seek 80%</button>
+                <button onClick={() => player.seek(0)} disabled={!snapshot.track || snapshot.state === 'loading'}>Restart</button>
+              </div>
+              <div className="diagnostic-panels">
+                <ChecklistPanel checks={checks} />
+                <LogPanel log={log} />
+              </div>
+              <details className="license-notices"><summary>Licenses</summary><pre>{musicNotices}</pre></details>
+            </Diagnostics>
+          } />;
+    }
+  })();
+
+  // Liked Songs leads the sidebar playlists; the account list may also include it.
+  const playlists = connected ? [LIKED_SONGS, ...library.sections.playlists.items.filter((item) => item.id !== 'LM')] : [];
+
   return (
-    <AppShell palette={palette} toolbar={
-      <div style={{display: 'flex', alignItems: 'center', gap: '12px', flex: 1}}>
-        <input 
-          type="text"
-          placeholder="Search music"
-          style={{
-            flex: 1,
-            maxWidth: '300px',
-            padding: '8px 12px',
-            background: 'var(--bg)',
-            border: '1px solid var(--hairline)',
-            borderRadius: '6px',
-            color: 'var(--text)',
-            fontSize: '12px'
-          }}
-        />
-      </div>
-    } status={
-      <Diagnostics environment={env} toolchain={toolchain} activity={busy ?? sourceError}
-        onRecheck={recheck} nativeAvailable={isTauri()}>
-        <div className="test-actions">
-          <button onClick={() => void seekTest().catch((error) => {
-            setCheck('seek', 'fail', String(error));
-            note(`seek failed: ${String(error)}`);
-          })} disabled={!snapshot.track || snapshot.state === 'loading'}>Seek 80%</button>
-          <button onClick={() => player.seek(0)} disabled={!snapshot.track || snapshot.state === 'loading'}>Restart</button>
-        </div>
-        <div className="diagnostic-panels">
-          <ChecklistPanel checks={checks} />
-          <LogPanel log={log} />
-        </div>
-        <details className="license-notices"><summary>Licenses</summary><pre>{musicNotices}</pre></details>
-      </Diagnostics>
-    } player={
-      <NowPlaying 
-        snapshot={snapshot} 
-        volume={volume} 
-        onTogglePlay={togglePlay}
-        onSeek={(seconds) => player.seek(seconds)}
-        onVolume={(value) => { player.setVolume(value); setVolume(value); }}
-        onPrevious={() => void player.previous()} 
-        onNext={() => void player.next()}
-        onShuffle={(on) => player.setShuffle(on)} 
-        onRepeat={(mode) => player.setRepeat(mode)}
-        currentTrack={currentTrack}
-      />
-    } onLikedSongsClick={() => setLibraryTab('songs')} onLibraryClick={() => setLibraryTab('playlists')} playlists={demoPlaylists} trackColor={(currentTrack as any)?.color}>
-      {view === 'library' ? (
-        <Library 
-          tracks={demoTracks} 
-          playlists={demoPlaylists} 
-          onPlayTrack={(trackId) => {
-            const track = demoTracks.find(t => t.id === trackId);
-            if (track) setCurrentTrack(track);
-          }}
-          activeTab={libraryTab}
-          onTabChange={setLibraryTab}
-        />
-      ) : (
-        <>
-          <Greeting />
-          <MusicBrowser query={music.query} onQuery={music.setQuery} kind={music.kind}
-            onKind={music.changeKind} page={music.page} title={music.collection?.item.title
-              ?? (music.libraryKind ? LIBRARY_TITLES[music.libraryKind] : 'YouTube Music')}
-            collection={Boolean(music.collection)} busy={music.busy} error={music.error}
-            nativeAvailable={isTauri()} playbackAvailable={isTauri() && toolchain?.phase === 'ready'}
-            atLimit={music.atLimit} onSearch={music.search} onOpen={music.open} onBack={music.back}
-            onCancel={music.cancel} onMore={music.loadMore} onPlay={playMusic}
-            onRetry={music.retry} library={account.phase === 'connected' ? {
-              active: music.collection?.item.id === 'LM' ? 'liked' : music.libraryKind,
-              onOpen: music.library, onLiked: () => music.open(LIKED_SONGS),
-            } : undefined} account={
-              <AccountControl phase={account.phase} busy={account.busy} error={account.error}
-                nativeAvailable={isTauri()} onConnect={() => void account.connect()}
-                onCancel={account.cancel} onDisconnect={() => void account.disconnect()} />
+    <MusicContext.Provider value={actions}>
+      <AppShell palette={palette} navExpanded={navExpanded} playerCollapsed={playerCollapsed}
+        nav={
+          <SideNav expanded={navExpanded} connected={connected} route={route} playlists={playlists}
+            onToggle={() => setNavExpanded((value) => { store('malice.nav.expanded', !value); return !value; })}
+            onOpenPlaylist={(item) => go({ name: 'collection', item })}
+            onNavigate={(target) => go(target === 'library' ? { name: 'library', tab: 'playlists' } : { name: target })} />
+        }
+        titleBar={
+          <TitleBar canBack={nav.canBack || videoView === 'theater'} canForward={nav.canForward}
+            onBack={videoView === 'theater' ? () => setVideoView('inline') : nav.back}
+            onForward={() => { setVideoView('inline'); nav.forward(); }}
+            query={query} onQuery={setQuery} filter={filter} onFilter={(value) => {
+              setFilter(value);
+              if (route.name === 'search') go({ ...route, filter: value }, true);
+            }} onSubmit={submitSearch} busy={busy === 'Resolving…'}
+            account={
+              <AccountButton phase={account.phase} busy={account.busy} error={account.error} profile={account.profile}
+                nativeAvailable={native} onConnect={() => void account.connect()} onCancel={account.cancel}
+                onDisconnect={() => void account.disconnect()} />
             } />
-        </>
-      )}
-      <div className="audio-panels">
-          <VisualizerPanel canvasRef={canvasRef} peak={snapshot.state === 'playing' ? peak : 0} />
-          <EqPanel gains={eq} onChange={updateBand} />
-      </div>
-    </AppShell>
+        }
+        player={
+          <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
+            onSeek={(seconds) => player.seek(seconds)}
+            onVolume={(value) => { player.setVolume(value); setVolume(value); }}
+            onPrevious={() => void player.previous()} onNext={() => void player.next()}
+            onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)}
+            collapsed={playerCollapsed}
+            onCollapse={(value) => { store('malice.player.collapsed', value); setPlayerCollapsed(value); }}
+            sheet={sheet} onSheet={setSheet}
+            video={musicVideo} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
+            videoView={videoView} onVideoView={setVideoView}
+            onJump={(index) => void player.playQueue(snapshot.queue, index)} />
+        }
+        overlay={<>
+          <ContextMenu request={menu} onClose={() => setMenu(null)} />
+          <div className="notice" role="status" aria-live="polite" data-visible={notice ? true : undefined}>{notice}</div>
+        </>}>
+        {page}
+      </AppShell>
+    </MusicContext.Provider>
   );
 }

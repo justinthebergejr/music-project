@@ -10,7 +10,7 @@
 //! See `docs/youtube-sign-in.md`.
 
 use std::fmt;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -90,6 +90,7 @@ struct Inner {
     session: Option<Session>,
     connecting: bool,
     refreshing: bool,
+    last_refresh_ok: bool,
     /// Bumped by sign-out/cancel so a sign-in that finishes late cannot store its result.
     generation: u64,
 }
@@ -108,11 +109,14 @@ impl Inner {
 }
 
 #[derive(Default)]
-pub struct AccountState(Mutex<Inner>);
+pub struct AccountState {
+    inner: Mutex<Inner>,
+    refreshed: Condvar,
+}
 
 impl AccountState {
     fn lock(&self) -> Result<MutexGuard<'_, Inner>, String> {
-        self.0.lock().map_err(|_| "Account unavailable".to_string())
+        self.inner.lock().map_err(|_| "Account unavailable".to_string())
     }
 
     pub(crate) fn session(&self) -> Option<SessionCopy> {
@@ -188,6 +192,7 @@ pub fn sign_out<R: Runtime>(app: &AppHandle<R>, state: &AccountState) -> Result<
         // Makes an in-flight refresh discard its result.
         inner.generation += 1;
     }
+    state.refreshed.notify_all();
     let saved = data_dir(app).and_then(|dir| crate::session_store::delete(&dir).map_err(String::from));
     cancel(app, state);
     // Let an interrupted sign-in notice the closed window before we reuse its label.
@@ -226,14 +231,28 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>, state: &AccountState) {
 
 /// Blocking. Renew the session from the sign-in profile without any UI. `Ok(true)` when a
 /// fresh session replaced the old one; `Ok(false)` when Google needs the user (password,
-/// 2FA), in which case the current session is left as is.
+/// 2FA), in which case the current session is left as is. Concurrent callers wait on an
+/// in-flight renewal instead of failing immediately.
 pub fn refresh<R: Runtime>(app: &AppHandle<R>, state: &AccountState) -> Result<bool, String> {
     let generation = {
         let mut inner = state.lock()?;
-        if inner.session.is_none() || inner.connecting || inner.refreshing {
+        if inner.session.is_none() || inner.connecting {
             return Ok(false);
         }
+        if inner.refreshing {
+            let generation = inner.generation;
+            let deadline = Instant::now() + REFRESH_TIMEOUT + Duration::from_secs(2);
+            while inner.refreshing && inner.generation == generation {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Ok(false);
+                }
+                inner = state.refreshed.wait_timeout(inner, left).map_err(|_| "Account unavailable".to_string())?.0;
+            }
+            return Ok(inner.generation == generation && inner.last_refresh_ok && inner.session.is_some());
+        }
         inner.refreshing = true;
+        inner.last_refresh_ok = false;
         inner.generation
     };
     let outcome = (|| -> Result<Option<Session>, String> {
@@ -258,15 +277,18 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>, state: &AccountState) -> Result<b
     })();
     let mut inner = state.lock()?;
     inner.refreshing = false;
-    match outcome {
+    let result = match outcome {
         Ok(Some(session)) if inner.generation == generation && inner.session.is_some() => {
             persist(app, &session);
             inner.session = Some(session);
+            inner.last_refresh_ok = true;
             Ok(true)
         }
         Ok(_) => Ok(false),
         Err(error) => Err(error),
-    }
+    };
+    state.refreshed.notify_all();
+    result
 }
 
 fn persist<R: Runtime>(app: &AppHandle<R>, session: &Session) {

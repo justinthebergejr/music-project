@@ -149,6 +149,17 @@ fn ytdlp_cache(media_cache: &Path) -> PathBuf {
 /// Extraction only: where the best audio lives, without downloading it. The download is
 /// done by `stream.rs` so playback can start after the first chunk.
 pub fn stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate::stream::StreamInfo, String> {
+    stream_lookup(bin, video_id, cache_dir, "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio")
+}
+
+/// Video only (it plays muted beside the audio element), H.264 MP4 or VP9 WebM up to
+/// 1440p/1080p so both WebView2 and WKWebView decode crisp HD; format 18 is the last fallback.
+pub fn video_stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate::stream::StreamInfo, String> {
+    stream_lookup(bin, video_id, cache_dir,
+        "bestvideo[height<=1440][vcodec^=avc1][ext=mp4]/bestvideo[height<=1440][vcodec^=vp9][ext=webm]/bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080][ext=webm]/bestvideo[height<=720][ext=mp4]/18")
+}
+
+fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str) -> Result<crate::stream::StreamInfo, String> {
     if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         return Err("invalid video id".into());
     }
@@ -156,7 +167,7 @@ pub fn stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate
         "--no-config".into(), "--cache-dir".into(), ytdlp_cache(cache_dir).to_string_lossy().into_owned(),
         "--no-playlist".into(), "--no-warnings".into(), "--skip-download".into(),
         "--socket-timeout".into(), "15".into(),
-        "-f".into(), "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio".into(),
+        "-f".into(), format.into(),
         "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers})j".into(),
         "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
     ];

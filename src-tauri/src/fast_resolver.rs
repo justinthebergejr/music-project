@@ -1,7 +1,6 @@
 //! Fast stream lookup without yt-dlp.
 //!
-//! A hidden window on https://www.youtube.com/robots.txt, with its own browser profile and
-//! no IPC, runs `src/resolver/resolver.ts` (youtubei.js + bgutils-js). It passes YouTube's
+//! A hidden window on https://www.youtube.com/robots.txt, with no IPC, runs `src/resolver/resolver.ts` (youtubei.js + bgutils-js). It passes YouTube's
 //! BotGuard check once, then mints a token per track and asks the player endpoint for
 //! a direct audio URL (~0.2–1 s instead of yt-dlp's 2–3 s).
 //!
@@ -27,14 +26,16 @@ const MAX_MESSAGE: usize = 16 * 1024;
 /// The bundle built from `src/resolver/resolver.ts`; empty when it was not built, which
 /// simply disables the fast path.
 const BUNDLE: &str = include_str!(concat!(env!("OUT_DIR"), "/resolver.js"));
-#[cfg(target_os = "macos")]
-const PROFILE_ID: [u8; 16] = *b"malice-yt-resolv";
+/// The hidden window is a whole renderer; close it after this long without a lookup.
+const IDLE_CLOSE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 struct Shared {
     results: Mutex<HashMap<u64, String>>,
     arrived: Condvar,
     injected: AtomicBool,
+    /// Last warm-up report, so a page that re-reports "ready" does not flood the log.
+    last_report: Mutex<String>,
 }
 
 #[derive(Default)]
@@ -43,6 +44,8 @@ pub struct FastResolver {
     next: AtomicU64,
     /// One lookup at a time keeps request/answer pairing trivial.
     busy: Mutex<()>,
+    last_used: Mutex<Option<Instant>>,
+    reaper: AtomicBool,
 }
 
 impl FastResolver {
@@ -53,6 +56,8 @@ impl FastResolver {
     /// Open the hidden window early so BotGuard is ready before the first track.
     pub fn warm<R: Runtime>(&self, app: &AppHandle<R>) {
         if Self::available() {
+            self.touch();
+            self.start_reaper(app);
             let _guard = self.busy.lock();
             if let Err(error) = self.window(app) {
                 eprintln!("[fast] warm-up failed: {error}");
@@ -60,13 +65,33 @@ impl FastResolver {
         }
     }
 
-    /// Blocking. A direct stream for `video_id`, or an error meaning "use yt-dlp".
+    /// Blocking. A direct audio stream for `video_id`, or an error meaning "use yt-dlp".
     pub fn resolve<R: Runtime>(&self, app: &AppHandle<R>, video_id: &str, timeout: Duration) -> Result<StreamInfo, String> {
+        self.resolve_kind(app, video_id, "audio", timeout)
+    }
+
+    /// Blocking. A direct video stream for `video_id` and its height in pixels (0 when the
+    /// page did not say), or an error meaning "use yt-dlp".
+    pub fn resolve_video<R: Runtime>(&self, app: &AppHandle<R>, video_id: &str, timeout: Duration) -> Result<(StreamInfo, u32), String> {
+        let (info, message) = self.resolve_raw(app, video_id, "video", timeout)?;
+        let height = serde_json::from_str::<serde_json::Value>(&message).ok()
+            .and_then(|v| v.get("height").and_then(|h| h.as_u64()))
+            .map_or(0, |h| h.min(8640) as u32);
+        Ok((info, height))
+    }
+
+    fn resolve_kind<R: Runtime>(&self, app: &AppHandle<R>, video_id: &str, mode: &'static str, timeout: Duration) -> Result<StreamInfo, String> {
+        self.resolve_raw(app, video_id, mode, timeout).map(|(info, _)| info)
+    }
+
+    fn resolve_raw<R: Runtime>(&self, app: &AppHandle<R>, video_id: &str, mode: &'static str, timeout: Duration) -> Result<(StreamInfo, String), String> {
         if !Self::available() { return Err("fast path not built".into()); }
         if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
             return Err("invalid video id".into());
         }
         let deadline = Instant::now() + timeout;
+        self.touch();
+        self.start_reaper(app);
         let _guard = self.busy.lock().map_err(|_| "fast path unavailable")?;
         let window = self.window(app)?;
         // The script is injected when the page finishes loading.
@@ -75,10 +100,11 @@ impl FastResolver {
             std::thread::sleep(Duration::from_millis(50));
         }
         let no = self.next.fetch_add(1, Ordering::SeqCst) + 1;
-        window.eval(format!("window.__malice && window.__malice.resolve({no}, \"{video_id}\")"))
+        window.eval(format!("window.__malice && window.__malice.resolve({no}, \"{video_id}\", \"{mode}\")"))
             .map_err(|_| "fast path unavailable")?;
         let message = self.wait(no, deadline)?;
-        parse_answer(&message)
+        let info = parse_answer(&message, mode == "video")?;
+        Ok((info, message))
     }
 
     fn wait(&self, no: u64, deadline: Instant) -> Result<String, String> {
@@ -89,6 +115,31 @@ impl FastResolver {
             if left.is_zero() { return Err("fast path timed out".into()); }
             results = self.shared.arrived.wait_timeout(results, left).map_err(|_| "fast path unavailable")?.0;
         }
+    }
+
+    fn touch(&self) {
+        if let Ok(mut last) = self.last_used.lock() { *last = Some(Instant::now()); }
+    }
+
+    /// Closes the hidden window after `IDLE_CLOSE` without lookups, to give its memory
+    /// back. The next lookup reopens it (and yt-dlp covers that first track meanwhile).
+    fn start_reaper<R: Runtime>(&self, app: &AppHandle<R>) {
+        if self.reaper.swap(true, Ordering::SeqCst) { return; }
+        let app = app.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(60));
+            let resolver = app.state::<FastResolver>();
+            let idle = resolver.last_used.lock().ok()
+                .and_then(|last| *last).is_some_and(|last| last.elapsed() >= IDLE_CLOSE);
+            if !idle { continue; }
+            // Never close it in the middle of a lookup.
+            let Ok(_guard) = resolver.busy.try_lock() else { continue };
+            if let Some(window) = app.get_webview_window(WINDOW) {
+                resolver.shared.injected.store(false, Ordering::SeqCst);
+                let _ = window.destroy();
+                eprintln!("[fast] closed idle resolver window");
+            }
+        });
     }
 
     fn window<R: Runtime>(&self, app: &AppHandle<R>) -> Result<WebviewWindow<R>, String> {
@@ -120,11 +171,9 @@ impl FastResolver {
                     }
                 }
             });
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.data_directory(
-            app.path().app_local_data_dir().map_err(|_| "fast path unavailable")?.join("yt-resolver"));
-        #[cfg(target_os = "macos")]
-        let builder = builder.data_store_identifier(PROFILE_ID);
+        // No separate profile: a webview with its own data directory starts a whole extra
+        // WebView2 browser process (well over 100 MB). Sharing the app's profile costs one
+        // renderer. The page still gets no IPC, and only ever shows robots.txt.
         builder.build().map_err(|_| "fast path unavailable".into())
     }
 }
@@ -138,6 +187,10 @@ fn receive(shared: &Shared, url: &Url) {
     if no == 0 {
         // Warm-up report from the page itself.
         let detail = value.get("error").and_then(|e| e.as_str()).unwrap_or("");
+        if let Ok(mut last) = shared.last_report.lock() {
+            if *last == detail { return; }
+            detail.clone_into(&mut last);
+        }
         eprintln!("[fast] {}", if detail == "ready" { "BotGuard ready".to_string() } else { format!("warm-up failed: {detail}") });
         return;
     }
@@ -149,7 +202,7 @@ fn receive(shared: &Shared, url: &Url) {
     }
 }
 
-fn parse_answer(message: &str) -> Result<StreamInfo, String> {
+fn parse_answer(message: &str, video: bool) -> Result<StreamInfo, String> {
     let value: serde_json::Value = serde_json::from_str(message).map_err(|_| "fast path answer invalid")?;
     if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
         let error = value.get("error").and_then(|e| e.as_str()).unwrap_or("failed");
@@ -157,9 +210,11 @@ fn parse_answer(message: &str) -> Result<StreamInfo, String> {
     }
     let url = value.get("url").and_then(|v| v.as_str()).ok_or("fast path answer invalid")?.to_owned();
     let mime = value.get("mime").and_then(|v| v.as_str()).unwrap_or("");
-    let ext = match mime.split(';').next().unwrap_or("").trim() {
-        "audio/mp4" => "m4a",
-        "audio/webm" => "webm",
+    let ext = match (video, mime.split(';').next().unwrap_or("").trim()) {
+        (false, "audio/mp4") => "m4a",
+        (false, "audio/webm") => "webm",
+        (true, "video/mp4") => "mp4",
+        (true, "video/webm") => "webm",
         _ => return Err("fast path: unexpected container".into()),
     };
     let mut headers = Vec::new();
@@ -177,14 +232,17 @@ mod tests {
     #[test]
     fn answers_are_validated() {
         let ok = r#"{"no":1,"ok":true,"url":"https://rr1.googlevideo.com/v","mime":"audio/mp4; codecs=\"mp4a.40.2\"","size":123,"ua":"UA","client":"IOS"}"#;
-        let info = parse_answer(ok).unwrap();
+        let info = parse_answer(ok, false).unwrap();
         assert_eq!(info.ext, "m4a");
         assert_eq!(info.size, Some(123));
         assert_eq!(info.headers, vec![("User-Agent".to_string(), "UA".to_string())]);
-        assert!(parse_answer(r#"{"no":1,"ok":true,"url":"x","mime":"video/mp4"}"#).is_err());
-        assert!(parse_answer(r#"{"no":1,"ok":false,"error":"Streaming data not available"}"#)
+        assert!(parse_answer(r#"{"no":1,"ok":true,"url":"x","mime":"video/mp4"}"#, false).is_err());
+        let ok_vid = r#"{"no":2,"ok":true,"url":"https://rr1.googlevideo.com/v","mime":"video/mp4; codecs=\"avc1.640028\"","size":999,"ua":"UA","client":"WEB"}"#;
+        assert_eq!(parse_answer(ok_vid, true).unwrap().ext, "mp4");
+        assert!(parse_answer(ok, true).is_err());
+        assert!(parse_answer(r#"{"no":1,"ok":false,"error":"Streaming data not available"}"#, false)
             .unwrap_err().contains("Streaming data"));
-        assert!(parse_answer("nope").is_err());
+        assert!(parse_answer("nope", false).is_err());
     }
 
     #[test]

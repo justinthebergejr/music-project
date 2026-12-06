@@ -81,13 +81,33 @@ export class PlayerController {
 
   getSnapshot = (): PlayerSnapshot => this.snapshot;
 
+  /**
+   * The audio element's exact position, for followers such as the muted music-video
+   * layer. Snapshots update only on `timeupdate`, too coarse to keep video in sync.
+   */
+  currentTime = (): number => (this.sourceReady && Number.isFinite(this.element.currentTime) ? this.element.currentTime : this.position);
+
   /** Start a particular occurrence; repeated tracks keep their place in collections. */
   async playQueue(queue: Track[], index = 0): Promise<void> {
     if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
     await this.playTrack(queue[index], queue, index);
   }
 
-  async playTrack(track: Track, queue?: Track[], queueIndex?: number): Promise<void> {
+  /**
+   * Swap the current queue entry for another source of the same song (its music video's
+   * own audio, or back to the album track) and continue from `atSec`.
+   */
+  async replaceCurrent(track: Track, atSec: number): Promise<void> {
+    if (this.disposed || !this.current) return;
+    const queue = this.queue.slice();
+    const index = this.index >= 0 && this.index < queue.length ? this.index : 0;
+    queue[index] = track;
+    const resume = this.state === 'playing' || this.state === 'loading';
+    await this.playTrack(track, queue, index, Math.max(0, atSec));
+    if (!resume && this.state === 'playing') this.pause();
+  }
+
+  async playTrack(track: Track, queue?: Track[], queueIndex?: number, startAt = 0): Promise<void> {
     if (this.disposed) return;
 
     const token = ++this.token;
@@ -157,6 +177,10 @@ export class PlayerController {
 
     this.attachSource(prepared.src, prepared.objectUrl);
     this.sourceReady = true;
+    if (startAt > 0) {
+      this.element.currentTime = startAt;
+      this.position = startAt;
+    }
     try {
       await this.element.play();
     } catch (error) {
@@ -167,7 +191,8 @@ export class PlayerController {
 
   async play(): Promise<void> {
     if (this.disposed || !this.current || this.state === 'loading') return;
-    if (!this.sourceReady) {
+    // After a failure, Play retries the track from a fresh source.
+    if (!this.sourceReady || this.state === 'error') {
       await this.playTrack(this.current, this.queue, this.index);
       return;
     }
@@ -199,6 +224,21 @@ export class PlayerController {
       this.position = loading ? 0 : this.element.currentTime;
       this.emit();
     }
+  }
+
+  /**
+   * Insert tracks without interrupting playback: after the current track (`next`) or at
+   * the end. With nothing loaded, start playing the first inserted track.
+   */
+  async enqueue(tracks: Track[], position: 'next' | 'end'): Promise<void> {
+    if (this.disposed || tracks.length === 0) return;
+    if (!this.current) {
+      await this.playQueue(tracks, 0);
+      return;
+    }
+    const at = position === 'next' ? this.index + 1 : this.queue.length;
+    this.queue = [...this.queue.slice(0, at), ...tracks, ...this.queue.slice(at)];
+    this.emit();
   }
 
   async next(): Promise<void> {
@@ -404,6 +444,10 @@ export class PlayerController {
   }
 
   private async prepareSource(url: string, signal: AbortSignal): Promise<PreparedSource> {
+    // The local media server handles Range requests and serves streams while they
+    // download. Copying the whole file into a blob first would wait for the entire
+    // download and keep every song in WebView2 memory.
+    if (/^http:\/\/127\.0\.0\.1:\d+\//u.test(url)) return { src: url, objectUrl: null };
     try {
       const response = await fetch(url, { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

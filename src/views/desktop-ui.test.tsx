@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Diagnostics } from './Diagnostics';
 import { SourcePanel } from './SmokePanels';
+import { SelectMenu, Status } from './media';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -46,4 +47,26 @@ it('keeps diagnostics out of the listening surface and closes on Escape with foc
   details.open = true;
   await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
   expect(details.open).toBe(false);
+});
+
+it('renders custom dropdown menus and layout-matched loading skeletons', async () => {
+  const onChange = vi.fn();
+  await act(async () => root.render(
+    <>
+      <SelectMenu label="Sort" value="recent" onChange={onChange}
+        options={[{ value: 'recent', label: 'Recently added' }, { value: 'name', label: 'Name' }]} />
+      <Status busy skeleton="cards" />
+    </>,
+  ));
+  expect(container.querySelector('select')).toBeNull();
+  expect(container.querySelector('[role="status"]')?.textContent).toContain('Loading…');
+  expect(container.querySelectorAll('.skeleton-card').length).toBeGreaterThan(0);
+
+  const trigger = container.querySelector<HTMLButtonElement>('.select-trigger')!;
+  await act(async () => { trigger.click(); });
+  const options = document.body.querySelectorAll<HTMLButtonElement>('[role="option"]');
+  expect(options.length).toBe(2);
+  await act(async () => { options[1].click(); });
+  expect(onChange).toHaveBeenCalledWith('name');
+  expect(document.body.querySelector('[role="listbox"]')).toBeNull();
 });

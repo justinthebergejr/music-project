@@ -114,6 +114,24 @@ afterEach(() => {
 });
 
 describe('PlayerController', () => {
+  it('queues tracks next or last without interrupting the current track', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()), resolveSource: async () => 'http://127.0.0.1/m/a',
+    });
+    await controller.enqueue([makeTrack('yt:a')], 'end');
+    expect(controller.getSnapshot().track?.id).toBe('yt:a');
+    const plays = audio().playCalls;
+    await controller.enqueue([makeTrack('yt:c')], 'end');
+    await controller.enqueue([makeTrack('yt:b')], 'next');
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.queue.map((track) => track.id)).toEqual(['yt:a', 'yt:b', 'yt:c']);
+    expect(snapshot.track?.id).toBe('yt:a');
+    expect(audio().playCalls).toBe(plays);
+    await controller.next();
+    expect(controller.getSnapshot().track?.id).toBe('yt:b');
+    controller.dispose();
+  });
+
   it('plays repeated collection occurrences at the selected queue index', async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({
@@ -139,6 +157,20 @@ describe('PlayerController', () => {
     expect(audio().playCalls).toBe(calls);
     controller.dispose();
   });
+  it('swaps the current entry to another source of the song and continues from the same point', async () => {
+    const engine = fakeEngine();
+    const controller = new PlayerController({ engine: engineArg(engine), resolveSource: async () => 'http://127.0.0.1/m/a' });
+    await controller.playQueue([makeTrack('yt:a'), makeTrack('yt:b')], 0);
+    await controller.replaceCurrent({ ...makeTrack('yt:video'), title: 'yt:a' }, 42);
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.queue.map((t) => t.id)).toEqual(['yt:video', 'yt:b']);
+    expect(snapshot.index).toBe(0);
+    expect(audio().currentTime).toBe(42);
+    expect(snapshot.state).toBe('playing');
+    expect(engine.attach).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
   it('reuses one element and one engine attachment across three track switches', async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({
