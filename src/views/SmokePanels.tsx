@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import type { Ref } from 'react';
 import { EQ_BANDS } from '../core/audio/AudioEngine';
 import type { Check } from '../features/smoke/checks';
 import { Icon } from './AppShell';
@@ -55,7 +55,7 @@ export function EqPanel({ gains, onChange }: {
 }
 
 export function VisualizerPanel({ canvasRef, peak }: {
-  canvasRef: RefObject<HTMLCanvasElement | null>;
+  canvasRef: Ref<HTMLCanvasElement>;
   peak: number;
 }) {
   return (

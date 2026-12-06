@@ -50,6 +50,12 @@ pub struct Growing {
 
 struct Progress {
     done: Vec<bool>,
+    /// Chunks a worker has started (done or in flight), so no two fetch the same one.
+    taken: Vec<bool>,
+    /// The chunk a reader is waiting on. Workers fetch from here first, so a seek past
+    /// the downloaded part plays as soon as that part arrives instead of after
+    /// everything before it.
+    wanted: usize,
     /// Bytes from 0 that are complete and readable.
     contiguous: u64,
     failed: bool,
@@ -58,8 +64,20 @@ struct Progress {
 impl Growing {
     fn new(path: PathBuf, total: u64) -> Self {
         let chunks = total.div_ceil(CHUNK) as usize;
-        Self { path, total, state: Mutex::new(Progress { done: vec![false; chunks], contiguous: 0, failed: false }),
-            changed: Condvar::new() }
+        Self { path, total, state: Mutex::new(Progress {
+            done: vec![false; chunks], taken: vec![false; chunks], wanted: 0, contiguous: 0, failed: false,
+        }), changed: Condvar::new() }
+    }
+
+    /// The next chunk for a worker: the first untaken one at or after `wanted`, else the
+    /// first untaken one overall. `None` when everything is taken or the download failed.
+    fn next_chunk(&self) -> Option<usize> {
+        let mut state = self.state.lock().ok()?;
+        if state.failed { return None; }
+        let from = state.wanted.min(state.taken.len());
+        let index = (from..state.taken.len()).chain(0..from).find(|&i| !state.taken[i])?;
+        state.taken[index] = true;
+        Some(index)
     }
 
     fn mark_done(&self, index: usize) {
@@ -83,12 +101,19 @@ impl Growing {
         self.state.lock().map(|s| s.contiguous >= self.total).unwrap_or(false)
     }
 
-    /// Blocks until byte `pos` is readable. Returns how many bytes are readable from 0.
+    /// Blocks until byte `pos` is readable. Returns the end of the downloaded run that
+    /// contains `pos` (an absolute offset), so reads never cross into a missing chunk.
     fn wait_for(&self, pos: u64) -> io::Result<u64> {
         let deadline = Instant::now() + READ_WAIT;
+        let index = (pos / CHUNK) as usize;
         let mut state = self.state.lock().expect("stream state");
+        if index < state.done.len() && !state.done[index] { state.wanted = index; }
         loop {
             if state.contiguous > pos { return Ok(state.contiguous); }
+            if index < state.done.len() && state.done[index] {
+                let run_end = (index..state.done.len()).find(|&i| !state.done[i]).unwrap_or(state.done.len());
+                return Ok((run_end as u64 * CHUNK).min(self.total));
+            }
             if state.failed { return Err(io::Error::other("stream download failed")); }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() { return Err(io::Error::new(io::ErrorKind::TimedOut, "stream stalled")); }
@@ -138,8 +163,28 @@ fn marker(path: &Path) -> PathBuf {
 /// workers. Returns once there is something to play. An `Err` here means nothing usable
 /// was downloaded, so the caller can fall back to another resolver.
 pub fn start(info: &StreamInfo, cache_dir: &Path, video_id: &str) -> Result<Arc<Growing>, String> {
-    let url = validate_stream_url(&info.url)?;
     if !AUDIO_EXTS.contains(&info.ext.as_str()) { return Err("unexpected stream container".into()); }
+    start_named(info, cache_dir, video_id)
+}
+
+/// Music videos: `<id>.video.<ext>`, so they never satisfy an audio cache lookup.
+pub fn start_video(info: &StreamInfo, cache_dir: &Path, video_id: &str) -> Result<Arc<Growing>, String> {
+    if !VIDEO_EXTS.contains(&info.ext.as_str()) { return Err("unexpected video container".into()); }
+    start_named(info, cache_dir, &format!("{video_id}.{VIDEO_STEM}"))
+}
+
+pub const VIDEO_EXTS: &[&str] = &["mp4", "webm"];
+/// Bumped when video quality rules change, so older low-resolution copies are not reused.
+const VIDEO_STEM: &str = "video-hd";
+
+pub fn cached_video(cache_dir: &Path, video_id: &str) -> Option<PathBuf> {
+    VIDEO_EXTS.iter().map(|ext| cache_dir.join(format!("{video_id}.{VIDEO_STEM}.{ext}")))
+        .find(|path| path.is_file() && !marker(path).exists())
+}
+
+fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Growing>, String> {
+    let video_id = stem;
+    let url = validate_stream_url(&info.url)?;
     let headers: Vec<(String, String)> = info.headers.iter()
         .filter(|(name, value)| ALLOWED_HEADERS.contains(&name.to_ascii_lowercase().as_str())
             && !value.chars().any(char::is_control) && value.len() < 1024)
@@ -149,6 +194,13 @@ pub fn start(info: &StreamInfo, cache_dir: &Path, video_id: &str) -> Result<Arc<
 
     let (first, total) = fetch_range(&agent, &url, &headers, 0, CHUNK - 1, info.size)?;
     if total == 0 || total > MAX_TOTAL { return Err("unexpected stream size".into()); }
+    // Some URLs serve the first range and then answer 403 to the rest. Check a byte past
+    // the first chunk now, so the caller can fall back before playback starts and dies.
+    if total > CHUNK {
+        let probe = (total - 1).min(CHUNK * 2);
+        fetch_range(&agent, &url, &headers, probe, probe, Some(total))
+            .map_err(|error| format!("stream rejected after first chunk: {error}"))?;
+    }
 
     let path = cache_dir.join(format!("{video_id}.{}", info.ext));
     let marker_path = marker(&path);
@@ -160,6 +212,7 @@ pub fn start(info: &StreamInfo, cache_dir: &Path, video_id: &str) -> Result<Arc<
     drop(file);
 
     let growing = Arc::new(Growing::new(path, total));
+    if let Ok(mut state) = growing.state.lock() { state.taken[0] = true; }
     growing.mark_done(0);
     let chunks = growing.state.lock().expect("stream state").done.len();
     if chunks == 1 {
@@ -167,24 +220,22 @@ pub fn start(info: &StreamInfo, cache_dir: &Path, video_id: &str) -> Result<Arc<
         return Ok(growing);
     }
 
-    // Workers take chunks in order, so the readable prefix grows from the front.
-    let next = Arc::new(AtomicUsize::new(1));
+    // Workers take chunks from the front, unless a reader has asked for a later one (a seek).
     let remaining = Arc::new(AtomicUsize::new(WORKERS.min(chunks - 1)));
     for _ in 0..WORKERS.min(chunks - 1) {
-        let (growing, next, remaining, agent, url, headers, marker_path) = (Arc::clone(&growing), Arc::clone(&next),
+        let (growing, remaining, agent, url, headers, marker_path) = (Arc::clone(&growing),
             Arc::clone(&remaining), agent.clone(), url.clone(), headers.clone(), marker_path.clone());
         std::thread::spawn(move || {
             let worker = || -> Result<(), String> {
                 let mut file = OpenOptions::new().write(true).open(&growing.path).map_err(|e| e.to_string())?;
-                loop {
-                    let index = next.fetch_add(1, Ordering::SeqCst);
-                    if index >= chunks || growing.state.lock().map(|s| s.failed).unwrap_or(true) { return Ok(()); }
+                while let Some(index) = growing.next_chunk() {
                     let start = index as u64 * CHUNK;
                     let end = (start + CHUNK).min(growing.total) - 1;
                     let (bytes, _) = fetch_range(&agent, &url, &headers, start, end, Some(growing.total))?;
                     file.seek(SeekFrom::Start(start)).and_then(|_| file.write_all(&bytes)).map_err(|e| e.to_string())?;
                     growing.mark_done(index);
                 }
+                Ok(())
             };
             if let Err(error) = worker() {
                 eprintln!("[stream] chunk failed: {error}");
@@ -254,6 +305,29 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("malice-stream-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_seek_moves_the_download_to_the_wanted_chunk() {
+        let dir = temp("seek");
+        let path = dir.join("s.mp4");
+        std::fs::write(&path, vec![1u8; (CHUNK * 6) as usize]).unwrap();
+        let growing = Arc::new(Growing::new(path, CHUNK * 6));
+        growing.state.lock().unwrap().taken[0] = true;
+        growing.mark_done(0);
+        assert_eq!(growing.next_chunk(), Some(1));
+        // A reader seeks into chunk 4 while chunks 2..5 are still missing.
+        let waiting = Arc::clone(&growing);
+        let reader = std::thread::spawn(move || waiting.wait_for(CHUNK * 4 + 10));
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(growing.next_chunk(), Some(4));
+        growing.mark_done(4);
+        // Readable up to the end of chunk 4, though chunks 1..3 are not done.
+        assert_eq!(reader.join().unwrap().unwrap(), CHUNK * 5);
+        assert_eq!(growing.next_chunk(), Some(5));
+        assert_eq!(growing.next_chunk(), Some(2));
+        assert_eq!(growing.next_chunk(), Some(3));
+        assert_eq!(growing.next_chunk(), None);
     }
 
     #[test]

@@ -1,9 +1,9 @@
-import type { Track } from '../library/types';
+import type { ArtistLink, Track } from '../library/types';
 import { youtubeTrackId } from '../library/ids';
 
-export type SearchKind = 'songs' | 'albums' | 'playlists';
+export type SearchKind = 'songs' | 'artists' | 'albums' | 'playlists';
 export type CollectionKind = 'album' | 'playlist';
-export type LibraryKind = 'playlists' | 'artists';
+export type LibraryKind = 'playlists' | 'artists' | 'albums';
 export interface MusicItem {
   id: string;
   kind: 'song' | 'artist' | CollectionKind;
@@ -12,8 +12,33 @@ export interface MusicItem {
   album: string | null;
   durationSec: number;
   artUrl: string | null;
+  /** Short secondary metadata: an album's year or a song's play count. */
+  detail?: string | null;
+  /** Linked artists in display order; `artist` keeps the full display text. */
+  artists?: ArtistLink[];
+  albumId?: string | null;
   available: boolean;
 }
+export interface MusicArtist {
+  id: string;
+  name: string;
+  description: string | null;
+  subscribers: string | null;
+  artUrl: string | null;
+  songsPlaylist: string | null;
+  songs: MusicItem[];
+  albums: MusicItem[];
+  singles: MusicItem[];
+  /** A channel's own playlists. */
+  playlists: MusicItem[];
+  /** A YouTube Music artist page, or an ordinary YouTube channel. */
+  kind: 'artist' | 'channel';
+  /** YouTube's badge: official artist channel, or verified. */
+  verified: 'artist' | 'verified' | null;
+}
+export interface HomeChip { title: string; params: string }
+export interface HomeShelf { title: string; strapline: string | null; layout: 'list' | 'cards'; items: MusicItem[] }
+export interface MusicHome { chips: HomeChip[]; shelves: HomeShelf[]; continuation: string | null }
 export interface MusicPage {
   items: MusicItem[];
   continuation: string | null;
@@ -28,5 +53,6 @@ export function musicTrack(item: MusicItem): Track {
     id: youtubeTrackId(item.id), title: item.title, artist: item.artist || null,
     album: item.album, durationSec: item.durationSec, artUrl: item.artUrl,
     source: 'youtube', filePath: null, addedAt: Date.now(),
+    artists: item.artists ?? [], albumId: item.albumId ?? null,
   };
 }

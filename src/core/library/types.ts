@@ -16,7 +16,13 @@ export interface Track {
   filePath: string | null;
   /** Epoch milliseconds. */
   addedAt: number;
+  /** Linked artists (YouTube channel IDs), when the source provided them. */
+  artists?: ArtistLink[];
+  /** YouTube Music album browse ID, when known. */
+  albumId?: string | null;
 }
+
+export interface ArtistLink { name: string; id: string }
 
 export interface Settings {
   volume: number;

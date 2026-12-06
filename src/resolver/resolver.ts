@@ -24,7 +24,7 @@ const RESULT_URL = 'https://malice-resolver.invalid/';
 const SAFETY_MS = 5 * 60 * 1000;
 
 type Result =
-  | { no: number; ok: true; url: string; mime: string; size: number | null; ua: string; client: string }
+  | { no: number; ok: true; url: string; mime: string; size: number | null; ua: string; client: string; height?: number }
   | { no: number; ok: false; error: string };
 
 interface Ready {
@@ -104,7 +104,34 @@ async function probe(videoId: string): Promise<{ client: string; url?: string; e
   return out;
 }
 
-async function resolve(no: number, videoId: string): Promise<Result> {
+function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
+  const all = [
+    ...(info.streaming_data?.adaptive_formats ?? []),
+    ...(info.streaming_data?.formats ?? []),
+  ];
+  const compatible = all.filter((f) => {
+    if (!f.has_video || f.is_type_otf || (f.drm_families && f.drm_families.length > 0)) return false;
+    const h = f.height ?? 0;
+    if (h <= 0 || h > 1440) return false;
+    const mime = f.mime_type ?? '';
+    return (mime.startsWith('video/mp4') && mime.includes('avc1'))
+      || (mime.startsWith('video/webm') && /vp0?9/u.test(mime));
+  });
+  compatible.sort((a, b) => {
+    const hDiff = (b.height ?? 0) - (a.height ?? 0);
+    if (hDiff !== 0) return hDiff;
+    const aMp4 = a.mime_type.startsWith('video/mp4') ? 1 : 0;
+    const bMp4 = b.mime_type.startsWith('video/mp4') ? 1 : 0;
+    if (bMp4 !== aMp4) return bMp4 - aMp4;
+    const aVideoOnly = a.has_audio ? 0 : 1;
+    const bVideoOnly = b.has_audio ? 0 : 1;
+    if (bVideoOnly !== aVideoOnly) return bVideoOnly - aVideoOnly;
+    return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+  });
+  return compatible[0] ?? null;
+}
+
+async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'audio'): Promise<Result> {
   if (!/^[\w-]{11}$/u.test(videoId)) return { no, ok: false, error: 'invalid video id' };
   const { yt, minter } = await session();
   // On the web, YouTube binds a fresh token to each video it plays.
@@ -115,9 +142,29 @@ async function resolve(no: number, videoId: string): Promise<Result> {
   player.po_token = poToken;
   // Clients differ in which still answer with plain (non-SABR) URLs; take the first that does.
   let lastError: unknown = null;
+  let fallbackVideo: Result | null = null;
+  let fallbackHeight = 0;
   for (const client of CLIENTS) {
     try {
       const info = await yt.getBasicInfo(videoId, { client, po_token: poToken });
+      if (mode === 'video') {
+        const format = pickVideoFormat(info);
+        if (!format) throw new Error('no compatible video format');
+        const url = await format.decipher(player);
+        if (!url) throw new Error('empty URL');
+        const candidate: Result = {
+          no, ok: true, url, mime: format.mime_type, client, height: format.height ?? 0,
+          size: format.content_length ? Number(format.content_length) : null,
+          ua: navigator.userAgent,
+        };
+        const height = format.height ?? 0;
+        if (height >= 1080) return candidate;
+        if (height > fallbackHeight) {
+          fallbackVideo = candidate;
+          fallbackHeight = height;
+        }
+        continue;
+      }
       let format;
       try {
         format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'mp4' });
@@ -135,6 +182,7 @@ async function resolve(no: number, videoId: string): Promise<Result> {
       lastError = error;
     }
   }
+  if (fallbackVideo) return fallbackVideo;
   throw lastError instanceof Error ? lastError : new Error('no client returned a stream');
 }
 
@@ -143,13 +191,13 @@ function send(result: Result): void {
 }
 
 declare global {
-  interface Window { __malice?: { resolve: (no: number, videoId: string) => void; probe: typeof probe } }
+  interface Window { __malice?: { resolve: (no: number, videoId: string, mode?: 'audio' | 'video') => void; probe: typeof probe } }
 }
 
 window.__malice = {
   probe,
-  resolve(no, videoId) {
-    resolve(no, videoId).then(send, (error: unknown) => {
+  resolve(no, videoId, mode = 'audio') {
+    resolve(no, videoId, mode).then(send, (error: unknown) => {
       // A failure may mean the token or player went stale; start over next time.
       ready = null;
       send({ no, ok: false, error: error instanceof Error ? error.message.slice(0, 200) : 'resolve failed' });

@@ -97,10 +97,18 @@ async fn music_search(query: String, kind: music::SearchKind, continuation: Opti
 }
 
 #[tauri::command]
-async fn music_collection(state: State<'_, account::AccountState>, id: String, kind: music::CollectionKind, continuation: Option<String>) -> Result<music::Page, String> {
-    let session = state.session();
+async fn music_collection(app: tauri::AppHandle, state: State<'_, account::AccountState>, id: String, kind: music::CollectionKind, continuation: Option<String>) -> Result<music::Page, String> {
+    let signed_in = state.session().is_some();
     tauri::async_runtime::spawn_blocking(move || {
-        music::collection(&id, kind, continuation.as_deref(), session.as_ref().map(|s| s.auth()))
+        let state = app.state::<account::AccountState>();
+        let session = state.session();
+        match music::collection(&id, kind, continuation.as_deref(), session.as_ref().map(|s| s.auth())) {
+            Err(error) if signed_in && error == "Sign-in expired" && account::refresh(&app, &state) == Ok(true) => {
+                let session = state.session();
+                music::collection(&id, kind, continuation.as_deref(), session.as_ref().map(|s| s.auth()))
+            }
+            other => other,
+        }
     }).await.map_err(|_| "Music task failed".to_string())?
 }
 
@@ -120,6 +128,111 @@ async fn music_library(app: tauri::AppHandle, state: State<'_, account::AccountS
             other => other,
         }
     }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// The YouTube Music home: the signed-in account's when connected, else anonymous.
+#[tauri::command]
+async fn music_home(app: tauri::AppHandle, state: State<'_, account::AccountState>, params: Option<String>, continuation: Option<String>) -> Result<music::Home, String> {
+    let signed_in = state.session().is_some();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<account::AccountState>();
+        let session = state.session();
+        match music::home(params.as_deref(), continuation.as_deref(), session.as_ref().map(|s| s.auth())) {
+            Err(error) if signed_in && error == "Sign-in expired" && account::refresh(&app, &state) == Ok(true) => {
+                let session = state.session();
+                music::home(params.as_deref(), continuation.as_deref(), session.as_ref().map(|s| s.auth()))
+            }
+            other => other,
+        }
+    }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// The music video for a track, if there is one worth showing (see `music::music_video`).
+#[tauri::command]
+async fn music_video_for(state: State<'_, account::AccountState>, video_id: String, title: String, artist: String) -> Result<Option<String>, String> {
+    let session = state.session();
+    tauri::async_runtime::spawn_blocking(move || {
+        music::music_video(&video_id, &title, &artist, session.as_ref().map(|s| s.auth()))
+    }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// A video-only stream for the player's muted video layer. Audio never comes from here.
+#[tauri::command]
+async fn video_stream(app: tauri::AppHandle, state: State<'_, AppState>, video_id: String) -> Result<String, String> {
+    let cache_dir = state.cache_dir.clone();
+    let media = state.media.clone();
+    let streams = state.streams.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        if let Some(path) = stream::cached_video(&cache_dir, &video_id) {
+            return Ok(media.url_for(&media.register(path)));
+        }
+        let key = format!("video:{video_id}");
+        {
+            let mut active = streams.lock().map_err(|_| "Stream state unavailable")?;
+            active.retain(|_, g| !g.failed() && !g.complete());
+            if let Some(growing) = active.get(&key).cloned() {
+                return Ok(media.url_for(&media.register_growing(growing)));
+            }
+        }
+        let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
+        let bin = bootstrap::locate(&data_dir);
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(bin) = bin {
+            let (cache_dir, video_id) = (cache_dir.clone(), video_id.clone());
+            std::thread::spawn(move || { let _ = tx.send(sidecar::video_stream_info(&bin, &video_id, &cache_dir)); });
+        } else {
+            let _ = tx.send(Err("yt-dlp is not installed yet".into()));
+        }
+        // Some YouTube clients only offer SD. Below 1080p, wait a little for yt-dlp (which
+        // asks for up to 1440p) and keep the fast answer only if yt-dlp has nothing better.
+        let fast = app.state::<fast_resolver::FastResolver>()
+            .resolve_video(&app, &video_id, std::time::Duration::from_secs(6));
+        let info = match fast {
+            Ok((info, height)) if height >= 1080 => info,
+            Ok((info, height)) => {
+                eprintln!("[video] {video_id} fast path only {height}p; checking yt-dlp");
+                // Short wait: a quick picture now beats a sharper one much later.
+                match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+                    Ok(Ok(better)) => better,
+                    _ => info,
+                }
+            }
+            Err(error) => {
+                eprintln!("[video] {video_id} fast path skipped: {error}");
+                rx.recv_timeout(std::time::Duration::from_secs(45))
+                    .map_err(|_| "yt-dlp video lookup timed out".to_string())??
+            }
+        };
+        let growing = stream::start_video(&info, &cache_dir, &video_id)?;
+        if let Ok(mut active) = streams.lock() { active.insert(key, growing.clone()); }
+        eprintln!("[video] {video_id} streaming");
+        Ok(media.url_for(&media.register_growing(growing)))
+    }).await.map_err(|e| format!("video task failed: {e}"))?
+}
+
+/// An artist page. Uses the session when present so personalized fields match the account.
+#[tauri::command]
+async fn music_artist(state: State<'_, account::AccountState>, id: String) -> Result<music::Artist, String> {
+    let session = state.session();
+    tauri::async_runtime::spawn_blocking(move || music::artist(&id, session.as_ref().map(|s| s.auth())))
+        .await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Display name and avatar URL only. Never carries cookies or other session material.
+#[tauri::command]
+async fn account_profile(app: tauri::AppHandle, state: State<'_, account::AccountState>) -> Result<music::Profile, String> {
+    state.session().ok_or("Not connected")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<account::AccountState>();
+        let session = state.session().ok_or("Not connected")?;
+        match music::profile(session.auth()) {
+            Err(error) if error == "Sign-in expired" && account::refresh(&app, &state) == Ok(true) => {
+                let session = state.session().ok_or("Not connected")?;
+                music::profile(session.auth())
+            }
+            other => other,
+        }
+    }).await.map_err(|_| "Account task failed".to_string())?
 }
 
 /// Sanitized account status. Never carries cookies or other session material.
@@ -526,6 +639,11 @@ pub fn run() {
             music_search,
             music_collection,
             music_library,
+            music_artist,
+            music_home,
+            music_video_for,
+            video_stream,
+            account_profile,
             account_status,
             account_sign_in,
             account_cancel_sign_in,

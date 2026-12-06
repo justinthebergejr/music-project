@@ -258,6 +258,12 @@ fn parse_range(value: &str, total: u64) -> Option<(u64, u64)> {
 }
 
 fn content_type_for(path: &PathBuf) -> &'static str {
+    let video = path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.ends_with(".video"));
+    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("mp4") if video => return "video/mp4",
+        Some("webm") if video => return "video/webm",
+        _ => {}
+    }
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("m4a") | Some("mp4") => "audio/mp4",
         Some("mp3") => "audio/mpeg",

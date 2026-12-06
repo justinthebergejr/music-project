@@ -33,3 +33,9 @@ describe('artwork URL boundary', () => {
     }
   });
 });
+
+it('requests a large channel avatar instead of the 88px thumbnail', () => {
+  expect(highResolutionArtworkUrl('https://yt3.googleusercontent.com/abc=s88-c-k-c0x00ffffff-no-rj'))
+    .toBe('https://yt3.googleusercontent.com/abc=s1200-c-k-c0x00ffffff-no-rj');
+  expect(highResolutionArtworkUrl('https://yt3.googleusercontent.com/abc=s1200')).toBe('https://yt3.googleusercontent.com/abc=s1200');
+});
