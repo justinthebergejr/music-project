@@ -9,20 +9,23 @@ import { useMusic } from './MusicContext';
 import { browseMusic } from '../core/platform/music';
 
 /** Remote cover with a quiet fallback. Never substitutes invented art. */
-export function Artwork({ url, round, large, icon = 'album', className }: {
+export function Artwork({ url, round, large, icon = 'album', className, fallback }: {
   url: string | null; round?: boolean; large?: boolean; icon?: IconName; className?: string;
+  /** Shown instead of the icon when there is no usable image (missing, or every source failed). */
+  fallback?: ReactNode;
 }) {
   const safe = safeArtworkUrl(url);
-  return <ArtworkImage key={safe ?? 'none'} url={safe} round={round} large={large} icon={icon} className={className} />;
+  return <ArtworkImage key={safe ?? 'none'} url={safe} round={round} large={large} icon={icon} className={className} fallback={fallback} />;
 }
 
-function ArtworkImage({ url, round, large, icon, className }: {
-  url: string | null; round?: boolean; large?: boolean; icon: IconName; className?: string;
+function ArtworkImage({ url, round, large, icon, className, fallback }: {
+  url: string | null; round?: boolean; large?: boolean; icon: IconName; className?: string; fallback?: ReactNode;
 }) {
   const [attempt, setAttempt] = useState(0);
   const high = large ? highResolutionArtworkUrl(url) : null;
   const sources = high && high !== url ? [high, url] : [url];
   const source = sources[attempt];
+  if (!source && fallback) return <>{fallback}</>;
   return (
     <span className={`art${round ? ' art-round' : ''}${className ? ` ${className}` : ''}`} aria-hidden="true">
       {source ? <img src={source} alt="" loading="lazy" referrerPolicy="no-referrer"
@@ -82,9 +85,8 @@ export function MediaCard({ item, subtitle, art, round }: {
       <div className="media-card-art">
         <button type="button" className="media-card-open" onClick={() => music.open(item)}
           aria-label={`Open ${item.title}`}>
-          {art ?? (item.kind === 'playlist' && !safeArtworkUrl(item.artUrl)
-            ? <CollageArt id={item.id} />
-            : <Artwork url={item.artUrl} round={round} icon={item.kind === 'artist' ? 'artist' : 'album'} />)}
+          {art ?? <Artwork url={item.artUrl} round={round} icon={item.kind === 'artist' ? 'artist' : 'album'}
+            fallback={item.kind === 'playlist' ? <CollageArt id={item.id} /> : undefined} />}
         </button>
         {playable && <button type="button" className="card-play" aria-label={`Play ${item.title}`}
           disabled={!music.canPlay} onClick={() => music.playCollection(item)}><Icon name="play" /></button>}

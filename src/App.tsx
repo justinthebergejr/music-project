@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { setFullscreenWindow } from './core/platform/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
@@ -86,11 +87,22 @@ export default function App() {
   const [swap, setSwap] = useState<{ original: Track; videoTrackId: string } | null>(null);
   const song = swap && snapshot.track?.id === swap.videoTrackId ? swap.original : snapshot.track;
   const musicVideo = useMusicVideo(song, videoMode && native);
+  // The stream URL alone is no promise of a picture. Only switch to the video's own audio
+  // once a frame has decoded, so a stalled video never leaves its sound over black.
+  const [videoShown, setVideoShown] = useState<string | null>(null);
+  const pictureUp = musicVideo.status === 'ready' && musicVideo.url !== null && videoShown === musicVideo.url;
   useEffect(() => {
     const track = snapshot.track;
     if (!track) return;
     if (swap && track.id !== swap.videoTrackId && track.id !== swap.original.id) { setSwap(null); return; }
-    if (videoMode && !swap && musicVideo.status === 'ready' && musicVideo.videoId && track.id === song?.id) {
+    if (swap && track.id === swap.videoTrackId && (musicVideo.status === 'error' || musicVideo.status === 'none')) {
+      // The video failed after the swap: go back to the track's own audio.
+      const { original } = swap;
+      setSwap(null);
+      void player.replaceCurrent(original, player.currentTime()).catch(() => setNotice('Track audio failed'));
+      return;
+    }
+    if (videoMode && !swap && pictureUp && musicVideo.videoId && track.id === song?.id) {
       const target = `yt:${musicVideo.videoId}`;
       if (target === track.id) return; // already playing the video's own audio
       setSwap({ original: track, videoTrackId: target });
@@ -101,7 +113,18 @@ export default function App() {
       setSwap(null);
       void player.replaceCurrent(original, player.currentTime()).catch(() => setNotice('Track audio failed'));
     }
-  }, [musicVideo.status, musicVideo.videoId, player, snapshot.track, song?.id, swap, videoMode]);
+  }, [musicVideo.status, musicVideo.videoId, pictureUp, player, snapshot.track, song?.id, swap, videoMode]);
+
+  // Searching or opening a page leaves theater and full screen.
+  const routeRef = useRef(route);
+  useEffect(() => {
+    if (routeRef.current === route) return;
+    routeRef.current = route;
+    setVideoView((view) => {
+      if (view !== 'inline') void setFullscreenWindow(false).catch(() => undefined);
+      return 'inline';
+    });
+  }, [route]);
 
   const note = useCallback((line: string) => {
     setLog((previous) => [`${new Date().toLocaleTimeString()}  ${line}`, ...previous].slice(0, 60));
@@ -503,6 +526,8 @@ export default function App() {
             sheet={sheet} onSheet={setSheet}
             video={musicVideo} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
             videoView={videoView} onVideoView={setVideoView}
+            onVideoReady={setVideoShown}
+            onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
             onJump={(index) => void player.playQueue(snapshot.queue, index)} />
         }
         overlay={<>

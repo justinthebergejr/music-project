@@ -34,7 +34,26 @@ interface Ready {
 }
 
 // The player's signature/n-parameter code has to run somewhere; this window is that place.
-Platform.shim.eval = async (data: Types.BuildScriptResult) => new Function(data.output)();
+// youtubei.js appends `return process("<n>", "<sp>", "<sig>");` to the whole player
+// script, so every decipher would be a brand-new multi-megabyte script for V8 to compile
+// and keep. That grew this window by hundreds of MB. Compile each player once and call
+// its `process` with the values instead.
+const PROCESS_CALL = /\nreturn process\("([^"\\]*)", "([^"\\]*)", "([^"\\]*)"\);?\s*$/u;
+type Processor = (n: string, sp: string, s: string) => unknown;
+const compiled = new Map<string, Processor>();
+Platform.shim.eval = async (data: Types.BuildScriptResult) => {
+  const call = PROCESS_CALL.exec(data.output);
+  if (!call) return new Function(data.output)();
+  const script = data.output.slice(0, call.index);
+  let run = compiled.get(script);
+  if (!run) {
+    // Only the current player matters; an older one is dropped with its compiled code.
+    compiled.clear();
+    run = new Function(`${script}\nreturn process;`)() as Processor;
+    compiled.set(script, run);
+  }
+  return run(call[1], call[2], call[3]);
+};
 
 let ready: Promise<Ready> | null = null;
 
