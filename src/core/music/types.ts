@@ -54,5 +54,7 @@ export function musicTrack(item: MusicItem): Track {
     album: item.album, durationSec: item.durationSec, artUrl: item.artUrl,
     source: 'youtube', filePath: null, addedAt: Date.now(),
     artists: item.artists ?? [], albumId: item.albumId ?? null,
+    // Song rows use `detail` for the play count; a year or anything else is not one.
+    plays: item.detail && /^[\d.,]+[KMB]?$/u.test(item.detail) ? item.detail : null,
   };
 }

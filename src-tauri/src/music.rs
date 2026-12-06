@@ -511,8 +511,15 @@ fn channel_page(id: &str, raw: &str) -> Result<Artist, String> {
 
 /// "Channel • 12K views" -> "12K". Anything else is not shown as a play count.
 fn view_count(subtitle: &str) -> Option<String> {
-    subtitle.split(" • ").map(str::trim).find_map(|part| part.strip_suffix(" views").or_else(|| part.strip_suffix(" view")))
-        .filter(|count| !count.is_empty() && count.len() <= 16).map(str::to_owned)
+    subtitle.split(" • ").find_map(play_count)
+}
+
+/// "2.4B plays" or "1.2M views" → the count. Cards say either, depending on the shelf.
+fn play_count(part: &str) -> Option<String> {
+    let part = part.trim();
+    ["views", "view", "plays", "play"].iter().find_map(|unit| part.strip_suffix(unit).and_then(|rest| rest.strip_suffix(' ')))
+        .filter(|count| !count.is_empty() && count.len() <= 16 && count.starts_with(|c: char| c.is_ascii_digit()))
+        .map(str::to_owned)
 }
 
 fn collect_key(json: &serde_json::Value, key: &str, visit: &mut impl FnMut(&serde_json::Value)) {
@@ -704,7 +711,7 @@ fn card_item(card: &serde_json::Value) -> Option<Item> {
     };
     let nav = card.get("navigationEndpoint")?;
     if let Some(video) = nav.pointer("/watchEndpoint/videoId").and_then(|v| v.as_str()) {
-        let parts: Vec<&str> = subtitle.split(" • ").filter(|p| !matches!(*p, "Song" | "Video") && !p.ends_with(" views")).collect();
+        let parts: Vec<&str> = subtitle.split(" • ").filter(|p| !matches!(*p, "Song" | "Video") && play_count(p).is_none()).collect();
         return Some(plain("song", video.to_owned(), parts.join(" • "), view_count(&subtitle)));
     }
     if let Some(list) = nav.pointer("/watchPlaylistEndpoint/playlistId").and_then(|v| v.as_str()) {
@@ -1790,6 +1797,15 @@ mod tests {
         assert!(!first.items.is_empty());
         assert!(!next.items.is_empty());
         eprintln!("Live playlist pages: {} + {} tracks", first.items.len(), next.items.len());
+    }
+
+    #[test]
+    fn song_cards_keep_play_counts_out_of_the_artist() {
+        assert_eq!(play_count("2.4B plays").as_deref(), Some("2.4B"));
+        assert_eq!(play_count("1.2M views").as_deref(), Some("1.2M"));
+        assert_eq!(play_count("Radiohead"), None);
+        assert_eq!(play_count("Cold Play"), None);
+        assert_eq!(view_count("Song \u{2022} Radiohead \u{2022} 2.4B plays").as_deref(), Some("2.4B"));
     }
 
     #[test]

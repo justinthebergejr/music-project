@@ -65,8 +65,9 @@ it('swaps the video and music-note buttons and reports a missing video', async (
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show music video"]')!.click());
   expect(onVideoMode).toHaveBeenCalledWith(true);
   await act(async () => render(true, 'none'));
-  expect(container.querySelector('[aria-label="Show artwork"]')).not.toBeNull();
-  expect(container.textContent).toContain('No music video');
+  // No music video for this song: the button is disabled instead of offering one.
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="No music video"]')?.disabled).toBe(true);
+  expect(container.querySelector('[aria-label="Show artwork"]')).toBeNull();
   expect(container.querySelector('video')).toBeNull();
   await act(async () => root.unmount());
 });
@@ -132,7 +133,7 @@ it('avoids duplicate fullscreen buttons, supports theater + desktop fullscreen, 
   container.remove();
 });
 
-it('keeps the theater open while the next song loads and folds back when it has no video', async () => {
+it('keeps the theater open across songs and shows the song itself when one has no video', async () => {
   const track = (id: string) => ({ id, title: 'Song', artist: 'A', album: null, durationSec: 180, source: 'youtube' as const, artUrl: null, filePath: null, addedAt: 0 });
   const container = document.createElement('div');
   document.body.append(container);
@@ -150,7 +151,11 @@ it('keeps the theater open while the next song loads and folds back when it has 
   await act(async () => render('yt:bbbbbbbbbbb', { status: 'ready', url: 'http://127.0.0.1:4000/b' }));
   expect(theater.querySelector('video')?.getAttribute('src')).toBe('http://127.0.0.1:4000/b');
   await act(async () => render('yt:ccccccccccc', { status: 'none', url: null }));
-  expect(document.body.querySelector('.video-theater')?.hasAttribute('data-leaving')).toBe(true);
+  const stays = document.body.querySelector('.video-theater')!;
+  expect(stays.hasAttribute('data-leaving')).toBe(false);
+  expect(stays.querySelector('video')).toBeNull();
+  expect(stays.querySelector('.vt-song')?.hasAttribute('data-hidden')).toBe(false);
+  await act(async () => { stays.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   await act(async () => { vi.advanceTimersByTime(500); });
   expect(document.body.querySelector('.video-theater')).toBeNull();
   await act(async () => root.unmount());

@@ -524,7 +524,7 @@ export default function App() {
             collapsed={playerCollapsed}
             onCollapse={(value) => { store('malice.player.collapsed', value); setPlayerCollapsed(value); }}
             sheet={sheet} onSheet={setSheet}
-            video={musicVideo} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
+            video={musicVideo} song={song} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
             videoView={videoView} onVideoView={setVideoView}
             onVideoReady={setVideoShown}
             onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}

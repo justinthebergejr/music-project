@@ -326,6 +326,29 @@ describe('PlayerController', () => {
     expect(audio().playCalls).toBe(2);
   });
 
+  it('advances when the browser reports pause just before ended', async () => {
+    const engine = fakeEngine();
+    const controller = new PlayerController({
+      engine: engineArg(engine),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const first = makeTrack('yt:a');
+    const second = makeTrack('yt:b');
+
+    await controller.playTrack(first, [first, second]);
+    // What a real media element does at the end: paused and ended flip, 'pause' fires, then 'ended'.
+    audio().paused = true;
+    audio().ended = true;
+    audio().dispatchEvent(new Event('pause'));
+    expect(controller.getSnapshot().state).toBe('playing');
+    audio().dispatchEvent(new Event('ended'));
+
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().track?.id).toBe('yt:b');
+      expect(controller.getSnapshot().state).toBe('playing');
+    });
+  });
+
   it("replays the current track when repeat is 'one'", async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({

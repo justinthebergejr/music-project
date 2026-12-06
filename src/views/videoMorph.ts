@@ -52,6 +52,7 @@ export function grabFrame(video: HTMLVideoElement | null | undefined): HTMLCanva
     return null;
   }
   canvas.className = 'video-poster-frame';
+  canvas.style.setProperty('--ar', String(canvas.width / canvas.height));
   canvas.setAttribute('aria-hidden', 'true');
   return canvas;
 }
@@ -71,13 +72,17 @@ export function flyBetween(element: HTMLElement, subject: Box, target: Box, dire
   if (reducedMotion() || subject.width <= 0 || target.width <= 0) return null;
   const own = element.getBoundingClientRect();
   const scale = target.width / subject.width;
+  // A target off screen or a stale measurement would fling the view somewhere odd: skip.
+  if (!Number.isFinite(scale) || scale < 0.03 || scale > 3 || target.width > window.innerWidth * 1.5) return null;
   const dx = target.left + target.width / 2 - (subject.left + subject.width / 2);
   const dy = target.top + target.height / 2 - (subject.top + subject.height / 2);
   const transformOrigin = `${subject.left + subject.width / 2 - own.left}px ${subject.top + subject.height / 2 - own.top}px`;
   const moved = { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, transformOrigin };
   const home = { transform: 'translate(0px, 0px) scale(1)', transformOrigin };
+  // Opening holds the start pose only until it begins; closing holds the end pose until unmount.
+  // Neither can leave the view stuck part-way once it is done or interrupted.
   return element.animate(direction === 'in' ? [moved, home] : [home, moved],
-    { duration: MORPH_MS, easing: MORPH_EASING, fill: 'both' });
+    { duration: MORPH_MS, easing: MORPH_EASING, fill: direction === 'in' ? 'backwards' : 'forwards' });
 }
 
 /**
