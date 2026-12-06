@@ -20,6 +20,8 @@ export interface Track {
   artists?: ArtistLink[];
   /** YouTube Music album browse ID, when known. */
   albumId?: string | null;
+  /** YouTube's play count ("2.4B"), when the list it came from showed one. */
+  plays?: string | null;
 }
 
 export interface ArtistLink { name: string; id: string }

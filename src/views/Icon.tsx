@@ -6,7 +6,8 @@ export type IconName =
   | 'pause' | 'previous' | 'next' | 'shuffle' | 'repeat' | 'volume-low' | 'volume-high'
   | 'sliders' | 'queue' | 'queue-next' | 'grid' | 'list' | 'more' | 'external' | 'link'
   | 'panel-collapse' | 'panel-expand' | 'folder' | 'checks' | 'artist' | 'album' | 'sign-out'
-  | 'verified' | 'channel' | 'video' | 'music' | 'fullscreen' | 'fullscreen-exit' | 'theater' | 'check';
+  | 'verified' | 'channel' | 'video' | 'music' | 'fullscreen' | 'fullscreen-exit' | 'theater' | 'check'
+  | 'lyrics' | 'info';
 
 const PATHS: Record<IconName, ReactNode> = {
   home: <path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z" />,
@@ -44,6 +45,8 @@ const PATHS: Record<IconName, ReactNode> = {
   'fullscreen-exit': <path d="M9 4.5V9H4.5M15 4.5V9h4.5M19.5 15H15v4.5M4.5 15H9v4.5" />,
   theater: <><rect x="2.5" y="5" width="19" height="14" rx="2.2" /><path d="M7.5 9.5 5 12l2.5 2.5M16.5 9.5 19 12l-2.5 2.5" /></>,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  lyrics: <><path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z" /><path d="M8 9.5h8M8 12.5h5" /></>,
+  info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.8v.2" /></>,
   folder: <path d="M3.5 7V5.5h6l2 2h9V19h-17z" />,
   checks: <path d="m4 7 2 2 4-4M13 7h7M4 15l2 2 4-4M13 15h7" />,
   artist: <><circle cx="12" cy="8.5" r="3.8" /><path d="M4.8 20c.9-3.6 3.6-5.6 7.2-5.6s6.3 2 7.2 5.6" /></>,

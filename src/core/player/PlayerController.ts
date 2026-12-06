@@ -367,6 +367,8 @@ export class PlayerController {
   private readonly onPause = (): void => {
     if (this.disposed) return;
     if (this.state === 'ended' || this.state === 'idle' || this.state === 'loading') return;
+    // Reaching the end fires 'pause' just before 'ended': that is the song finishing, not the user pausing.
+    if (this.element.ended) return;
     this.state = 'paused';
     this.position = this.element.currentTime;
     this.emit();
@@ -398,7 +400,8 @@ export class PlayerController {
   };
 
   private readonly onEnded = (): void => {
-    if (this.disposed || !this.sourceReady || this.state !== 'playing') return;
+    // 'paused' too: a 'pause' event can land just before 'ended' at the end of a song.
+    if (this.disposed || !this.sourceReady || (this.state !== 'playing' && this.state !== 'paused')) return;
     this.state = 'ended';
     this.position = this.duration > 0 ? this.duration : this.element.currentTime;
     this.emit();

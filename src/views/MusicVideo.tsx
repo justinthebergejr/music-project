@@ -10,6 +10,8 @@ const SEEK_LEAD = 0.15;
 const MAX_RATE_CHANGE = 0.1;
 /** No picture this long after it should be playing: treat the video as failed. */
 const STALL_MS = 12_000;
+const RETRIES = 2;
+const RETRY_MS = 400;
 
 /**
  * Muted video layer that follows what is being heard. It never produces sound and never
@@ -33,16 +35,36 @@ export function MusicVideo({ url, playing, currentTime, onReady, onFailed }: {
     const element = video.current;
     if (!element) return;
     let settled = false;
+    let retries = 0;
+    let retry: number | undefined;
     const ready = () => { if (!settled) { settled = true; setShown(url); callbacks.current.onReady?.(url); } };
-    const failed = () => { settled = true; callbacks.current.onFailed?.(url); };
+    const failed = () => { if (!settled) { settled = true; callbacks.current.onFailed?.(url); } };
+    // A hand-off between views can briefly have two players on one stream; a fresh load
+    // usually clears it, so retry quietly before calling the video unavailable.
+    const errored = () => {
+      if (settled) return;
+      if (retries >= RETRIES) { failed(); return; }
+      retries += 1;
+      window.clearTimeout(retry);
+      retry = window.setTimeout(() => { if (!settled) element.load(); }, RETRY_MS * retries);
+    };
     if (element.readyState >= 2) ready();
+    // The picture's own shape, so an expanded view can size and round the picture itself.
+    const shape = () => {
+      if (element.videoWidth && element.videoHeight) element.style.setProperty('--ar', String(element.videoWidth / element.videoHeight));
+    };
+    shape();
+    element.addEventListener('loadedmetadata', shape);
     const watchdog = window.setTimeout(() => { if (!settled && element.readyState < 2) failed(); }, STALL_MS);
     element.addEventListener('loadeddata', ready);
-    element.addEventListener('error', failed);
+    element.addEventListener('error', errored);
     return () => {
+      settled = true; // torn down: nothing this element does now is a failure
+      window.clearTimeout(retry);
       window.clearTimeout(watchdog);
       element.removeEventListener('loadeddata', ready);
-      element.removeEventListener('error', failed);
+      element.removeEventListener('loadedmetadata', shape);
+      element.removeEventListener('error', errored);
     };
   }, [url]);
 

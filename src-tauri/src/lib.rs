@@ -12,6 +12,7 @@ mod media_cache;
 mod media_server;
 mod sidecar;
 mod music;
+mod lyrics;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -154,6 +155,18 @@ async fn music_video_for(state: State<'_, account::AccountState>, video_id: Stri
     tauri::async_runtime::spawn_blocking(move || {
         music::music_video(&video_id, &title, &artist, session.as_ref().map(|s| s.auth()))
     }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Synced lyrics for the song playing now, from the first provider that has them.
+#[tauri::command]
+async fn lyrics_for(title: String, artist: String, album: Option<String>, duration_sec: u64, video_id: Option<String>) -> Result<Option<lyrics::Lyrics>, String> {
+    if title.len() > 500 || artist.len() > 500 || album.as_ref().is_some_and(|a| a.len() > 500) {
+        return Err("Invalid song details".into());
+    }
+    let video_id = video_id.filter(|id| id.len() == 11);
+    let query = lyrics::Query { title, artist, album: album.filter(|a| !a.trim().is_empty()), duration_sec, video_id };
+    tauri::async_runtime::spawn_blocking(move || lyrics::lyrics_for(&query))
+        .await.map_err(|_| "Lyrics task failed".to_string())
 }
 
 /// A video-only stream for the player's muted video layer. Audio never comes from here.
@@ -642,6 +655,7 @@ pub fn run() {
             music_artist,
             music_home,
             music_video_for,
+            lyrics_for,
             video_stream,
             account_profile,
             account_status,

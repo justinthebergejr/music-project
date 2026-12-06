@@ -3,7 +3,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
-import type { ArtistLink } from '../core/library/types';
+import type { ArtistLink, Track } from '../core/library/types';
 import { formatTime } from '../core/player/formatTime';
 import { safeArtworkUrl, highResolutionArtworkUrl } from '../core/library/artwork';
 import {
@@ -11,7 +11,13 @@ import {
 } from '../core/platform/window';
 import { Icon, PlayingBars } from './Icon';
 import { TrackArtwork } from './TrackArtwork';
-import { Artwork, ArtistNames } from './media';
+import { Artwork, ArtistNames, albumItem } from './media';
+import { useMusic } from './MusicContext';
+import { LyricsView } from './Lyrics';
+import { SongAbout } from './SongAbout';
+import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
+import { useArtworkGradient } from '../features/theme/useArtworkGradient';
+import type { MusicItem } from '../core/music/types';
 import { MusicVideo } from './MusicVideo';
 import type { VideoStatus } from '../features/player/useMusicVideo';
 import {
@@ -19,7 +25,7 @@ import {
   type Box, type VideoOrigin,
 } from './videoMorph';
 
-export type PlayerSheet = 'none' | 'queue';
+export type PlayerSheet = 'none' | 'queue' | 'lyrics' | 'about';
 export type VideoView = 'inline' | 'theater' | 'fullscreen';
 
 const IDLE_MS = 2200;
@@ -29,6 +35,12 @@ const POSTER_HOLD_MS = 420;
 /** Geometry of the panel picture, and optionally its current frame. */
 function captureHero(element: HTMLElement | null, withFrame: boolean): VideoOrigin | null {
   if (!element) return null;
+  // With lyrics open the big picture is hidden; the small cover in the header stands in.
+  const thumb = element.offsetParent === null ? element.parentElement?.querySelector<HTMLElement>('.np-head .art') : null;
+  if (thumb) {
+    const box = thumb.getBoundingClientRect();
+    return { rect: { left: box.left, top: box.top, width: box.width, height: box.height }, aspect: 1, frame: null };
+  }
   const showsVideo = element.dataset.video !== undefined;
   const video = element.querySelector<HTMLVideoElement>('video.music-video');
   const box = element.getBoundingClientRect();
@@ -42,21 +54,30 @@ function captureHero(element: HTMLElement | null, withFrame: boolean): VideoOrig
 /** What the theater stage is showing right now: its cover, or a picture of `aspect` fitted to the stage. */
 function stageSubject(stage: HTMLElement, poster: HTMLElement | null, aspect: number): Box {
   const cover = stage.querySelector('.vt-cover');
-  const picture = stage.querySelector('.music-video[data-ready]') || (poster?.childElementCount ?? 0) > 0;
-  if (cover && !picture) return cover.getBoundingClientRect();
+  // The picture is sized to its own shape, so its box is exactly what is seen.
+  const picture = stage.querySelector<HTMLElement>('.music-video[data-ready]') ?? poster?.querySelector<HTMLElement>('canvas') ?? null;
+  if (picture) return picture.getBoundingClientRect();
+  if (cover) return cover.getBoundingClientRect();
   return fit(stage.getBoundingClientRect(), aspect);
 }
 
 function fade(element: HTMLElement | null, direction: 'in' | 'out'): Animation | null {
   if (!element || reducedMotion()) return null;
   return element.animate([{ opacity: direction === 'in' ? 0 : 1 }, { opacity: direction === 'in' ? 1 : 0 }],
-    { duration: MORPH_MS, easing: 'ease', fill: 'both' });
+    { duration: MORPH_MS, easing: 'ease', fill: direction === 'in' ? 'backwards' : 'forwards' });
+}
+
+/** Stop every running flight on these elements, so a new one never stacks on an old one. */
+function settle(...elements: (HTMLElement | null)[]) {
+  for (const element of elements) {
+    if (element && typeof element.getAnimations === 'function') for (const animation of element.getAnimations()) animation.cancel();
+  }
 }
 
 export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
-  video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed,
+  video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -73,7 +94,9 @@ export function NowPlaying({
   onSheet?: (sheet: PlayerSheet) => void;
   onJump?: (index: number) => void;
   /** Music-video layer state for the current track while video mode is on. */
-  video?: { status: VideoStatus; url: string | null };
+  video?: { status: VideoStatus; url: string | null; available?: boolean | null };
+  /** The song as released (album track), when the player is playing its music video's audio. */
+  song?: Track | null;
   videoMode?: boolean;
   onVideoMode?: (on: boolean) => void;
   currentTime?: () => number;
@@ -84,6 +107,14 @@ export function NowPlaying({
   onVideoFailed?: (url: string) => void;
 }) {
   const { track, state, positionSec, durationSec, shuffle, repeat, error, queue, index } = snapshot;
+  const music = useMusic();
+  const current = song ?? track;
+  const lyrics = useLyrics(current);
+  const gradient = useArtworkGradient(current?.artUrl ?? null);
+  // Checked for every song: the video button is disabled ahead of time when there is none.
+  const videoUnavailable = video?.available === false || video?.status === 'none';
+  const albumLink: MusicItem | null = current?.albumId && current.album
+    ? albumItem(current.albumId, current.album, current.artist ?? '', current.artUrl) : null;
   const loaded = track !== null;
   const busy = state === 'playing' || state === 'loading';
   const repeatNext: RepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
@@ -104,7 +135,8 @@ export function NowPlaying({
   // across songs and folds back into the panel only when a song has no video.
   const videoUrl = videoMode && video?.status === 'ready' && video.url && currentTime ? video.url : null;
   const videoPending = videoMode && loaded && (video?.status === 'finding' || video?.status === 'loading');
-  const canExpand = videoUrl !== null || videoPending;
+  // Theater shows the music video, or the song itself (cover and lyrics) when there is none.
+  const canExpand = loaded;
   const activeView: VideoView = canExpand ? videoView : 'inline';
   const expanded = activeView !== 'inline';
   const theater = usePresence<'theater' | 'fullscreen'>(expanded ? activeView as 'theater' | 'fullscreen' : null, MORPH_MS + 40);
@@ -125,6 +157,54 @@ export function NowPlaying({
       void setFullscreenWindow(false).catch(() => undefined);
     }
   }, [canExpand, videoView, setVideoView]);
+
+  // Lyrics are for listening: while a music video plays they are off (its audio is a different edit).
+  const lyricsBlocked = videoUrl !== null;
+  // Queue and About can sit under the lyrics: the lyrics keep their size and the panel scrolls.
+  const panel = useRef<HTMLDivElement>(null);
+  const lyricsBox = useRef<HTMLDivElement>(null);
+  const [under, setUnder] = useState<{ height: number; queue: boolean; about: boolean } | null>(null);
+  const withLyrics = sheet === 'lyrics' && under !== null && (under.queue || under.about);
+  const queueShown = sheet === 'queue' || (withLyrics && under.queue);
+  const aboutShown = sheet === 'about' || (withLyrics && under.about);
+  /** What to fall back to when the lyrics close with something open under them. */
+  const leftUnder = (): PlayerSheet => (under?.queue ? 'queue' : under?.about ? 'about' : 'none');
+  useEffect(() => {
+    if (lyricsBlocked && sheet === 'lyrics') {
+      setUnder(null);
+      onSheet?.(leftUnder());
+    }
+    // leftUnder reads the same state as `under`.
+  }, [lyricsBlocked, sheet, onSheet, under]);
+  useEffect(() => {
+    if (sheet !== 'lyrics' && under !== null) setUnder(null);
+  }, [sheet, under]);
+  const toggleLyrics = () => {
+    if (sheet === 'lyrics') { onSheet?.(leftUnder()); setUnder(null); return; }
+    onSheet?.('lyrics');
+    // Opening lyrics over the queue or About keeps that panel open below them.
+    if (sheet === 'queue' || sheet === 'about') {
+      setUnder({ height: Math.round((panel.current?.clientHeight ?? 640) * 0.62), queue: sheet === 'queue', about: sheet === 'about' });
+    }
+  };
+  const toggleUnder = (which: 'queue' | 'about') => {
+    if (sheet !== 'lyrics') { onSheet?.(sheet === which ? 'none' : which); return; }
+    const opening = !under?.[which];
+    setUnder((current) => ({
+      height: current?.height ?? lyricsBox.current?.offsetHeight ?? 360,
+      queue: current?.queue ?? false, about: current?.about ?? false, [which]: opening,
+    }));
+    // Bring the start of the new panel into view without hiding the lyrics.
+    if (opening) window.setTimeout(() => panel.current?.scrollBy?.({ top: 180, behavior: 'smooth' }), 60);
+  };
+
+  // Opening the lyrics or about panel brings it into view below the controls.
+  useEffect(() => {
+    if ((sheet !== 'lyrics' && sheet !== 'about') || under !== null) return;
+    const panel = document.querySelector(sheet === 'lyrics' ? '.np-lyrics' : '.np-about');
+    if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // Only when the panel itself changes, not when About is added under lyrics.
+  }, [sheet]);
 
   // A frame handed back by the theater belongs to that video only.
   useEffect(() => { showPoster(heroPoster.current, null); }, [videoUrl]);
@@ -203,7 +283,7 @@ export function NowPlaying({
   const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
 
   return (
-    <div className="now-playing" data-sheet={sheet}>
+    <div ref={panel} className="now-playing" data-sheet={sheet} data-info={withLyrics || undefined}>
       {backdrop && <div className="np-backdrop" aria-hidden="true"><img src={backdrop} alt="" referrerPolicy="no-referrer" /></div>}
       <div className="np-top">
         {onCollapse && (
@@ -213,19 +293,38 @@ export function NowPlaying({
           </button>
         )}
       </div>
+      {sheet === 'lyrics' && (
+        <div className="np-head">
+          <Artwork url={track?.artUrl ?? null} icon="music" />
+          <span className="title-stack">
+            <span className="row-title">{albumLink && track
+              ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
+              : track?.title ?? 'No track'}</span>
+            <span className="row-subtitle">{track ? <ArtistNames text={track.artist} links={track.artists} /> : ''}</span>
+          </span>
+          {loaded && !expanded && (
+            <span className="np-head-views">
+              <button type="button" className="ghost-icon" aria-label="Theater view" title="Theater view"
+                onClick={() => switchView('theater')}><Icon name="theater" /></button>
+              <button type="button" className="ghost-icon" aria-label="Full screen" title="Full screen"
+                onClick={() => switchView('fullscreen')}><Icon name="fullscreen" /></button>
+            </span>
+          )}
+        </div>
+      )}
       <div ref={hero} className="np-hero" data-video={videoUrl ? true : undefined}
         data-picture={heroPicture ? true : undefined}
         data-controls={inlineVideoControlsVisible ? 'visible' : undefined}
         data-idle={heroHover && heroIdle && state === 'playing' ? true : undefined}
         onMouseEnter={wakeHero} onMouseMove={wakeHero} onMouseLeave={leaveHero}
-        onDoubleClick={() => { if (videoUrl && !expanded) switchView('theater'); }}>
+        onDoubleClick={() => { if (loaded && !expanded) switchView('theater'); }}>
         <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
         <div ref={heroPoster} className="video-poster" aria-hidden="true" />
         {videoUrl && currentTime && !expanded && (
           <MusicVideo url={videoUrl} currentTime={currentTime} playing={state === 'playing'}
             onReady={heroReady} onFailed={onVideoFailed} />
         )}
-        {videoUrl && !expanded && (
+        {loaded && !expanded && (
           <div className="np-video-actions">
             <button type="button" className="ghost-icon np-video-btn" aria-label="Theater view" title="Theater view"
               onClick={() => switchView('theater')}><Icon name="theater" /></button>
@@ -237,13 +336,13 @@ export function NowPlaying({
           <span className="video-progress" role="status"
             aria-label={video?.status === 'finding' ? 'Finding music video' : 'Loading music video'} />
         )}
-        {videoMode && video && (video.status === 'none' || video.status === 'error') && (
-          <span className="video-status" role="status">{video.status === 'none' ? 'No music video' : 'Video unavailable'}</span>
-        )}
+        {videoMode && video?.status === 'error' && <span className="video-status" role="status">Video unavailable</span>}
       </div>
       <div className="np-body">
         <div className="np-meta">
-          <h2>{track?.title ?? 'No track'}</h2>
+          <h2>{albumLink && track
+            ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
+            : track?.title ?? 'No track'}</h2>
           <p>{track ? <ArtistNames text={track.artist} links={track.artists} /> : '—'}</p>
         </div>
         <label className="sr-only" htmlFor="player-seek">Playback position</label>
@@ -266,16 +365,22 @@ export function NowPlaying({
         {error && <p className="playback-error" role="alert">{error.message}</p>}
         {onSheet && (
           <div className="np-tools" role="group" aria-label="Player panels">
-            {onVideoMode && <button type="button" aria-label={videoMode ? 'Show artwork' : 'Show music video'}
-              aria-pressed={videoMode}
-              title={videoMode ? 'Show artwork' : 'Music video'} disabled={!loaded}
-              onClick={() => onVideoMode(!videoMode)}><Icon name={videoMode ? 'music' : 'video'} /></button>}
-            <button type="button" aria-label="Queue" title="Queue" aria-pressed={sheet === 'queue'}
-              onClick={() => onSheet(sheet === 'queue' ? 'none' : 'queue')}><Icon name="queue" /></button>
+            {onVideoMode && (videoUnavailable
+              ? <button type="button" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
+              : <button type="button" aria-label={videoMode ? 'Show artwork' : 'Show music video'} aria-pressed={videoMode}
+                title={videoMode ? 'Show artwork' : 'Music video'} disabled={!loaded}
+                onClick={() => onVideoMode(!videoMode)}><Icon name={videoMode ? 'music' : 'video'} /></button>)}
+            <button type="button" aria-label="Lyrics" title={lyricsBlocked ? 'Lyrics are off during music videos' : 'Lyrics'}
+              aria-pressed={sheet === 'lyrics'} disabled={!loaded || lyricsBlocked}
+              onClick={toggleLyrics}><Icon name="lyrics" /></button>
+            <button type="button" aria-label="Queue" title="Queue" aria-pressed={queueShown}
+              onClick={() => toggleUnder('queue')}><Icon name="queue" /></button>
+            <button type="button" aria-label="About this song" title="About" aria-pressed={aboutShown} disabled={!loaded}
+              onClick={() => toggleUnder('about')}><Icon name="info" /></button>
           </div>
         )}
       </div>
-      <div className="np-queue" hidden={sheet !== 'queue'}>
+      <div className="np-queue" hidden={!queueShown}>
         {queue.length === 0 ? <p className="view-status">Queue empty</p> : (
           <>
             {queue[index] && (
@@ -302,8 +407,18 @@ export function NowPlaying({
           </>
         )}
       </div>
+      <div ref={lyricsBox} className="np-lyrics" hidden={sheet !== 'lyrics'}
+        style={withLyrics ? { height: under.height, flex: 'none' } : undefined}>
+        {sheet === 'lyrics' && <LyricsView state={lyrics} currentTime={currentTime} onSeek={onSeek} variant="panel" />}
+      </div>
+      <div className="np-about" hidden={!aboutShown}>
+        {aboutShown && <SongAbout song={current} next={queue[index + 1] ?? null} nextIndex={index + 1}
+          lyrics={lyrics} onJump={onJump} />}
+      </div>
       {theater.value && currentTime && createPortal(
         <VideoTheater mode={theater.value} leaving={theater.leaving} url={videoUrl} loading={videoPending}
+          lyrics={lyrics} gradient={gradient} albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
+          videoMode={videoMode} onVideoMode={onVideoMode} videoUnavailable={videoUnavailable}
           artUrl={track?.artUrl ?? null} takeOrigin={takeOrigin} landing={landing} onHandBack={handBack}
           currentTime={currentTime} onReady={onVideoReady} onFailed={onVideoFailed}
           playing={state === 'playing'} title={track?.title ?? ''} artist={track?.artist ?? null}
@@ -325,7 +440,7 @@ export function NowPlaying({
  *   Minimize / Maximize / Close controls on hover alongside the bottom media bar.
  */
 function VideoTheater({
-  mode, leaving, url, loading, artUrl, takeOrigin, landing, onHandBack,
+  mode, leaving, url, loading, lyrics, gradient, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
   currentTime, onReady, onFailed, playing, title, artist, artists, transport, onTogglePlay,
   positionSec, durationSec, seekable, onSeek, volume, onVolume, onSwitchMode, onClose,
 }: {
@@ -340,6 +455,15 @@ function VideoTheater({
   takeOrigin: () => VideoOrigin | null;
   /** Where the side panel picture is now, to land on when closing. */
   landing: () => VideoOrigin | null;
+  /** Shown beside the cover when there is no video picture. */
+  lyrics: LyricsState;
+  /** Cover colors for the song view's moving background. */
+  gradient: readonly string[];
+  albumLink: MusicItem | null;
+  onOpenAlbum: (item: MusicItem) => void;
+  videoMode: boolean;
+  onVideoMode?: (on: boolean) => void;
+  videoUnavailable: boolean;
   /** The last frame, so the side panel can hold it while its own video loads. */
   onHandBack: (frame: HTMLCanvasElement | null) => void;
   onReady?: (url: string) => void;
@@ -370,9 +494,14 @@ function VideoTheater({
   const poster = useRef<HTMLDivElement>(null);
   const flights = useRef<Animation[]>([]);
   const opened = useRef(false);
+  const wasLeaving = useRef(false);
   const lastUrl = useRef<string | null | undefined>(undefined);
   const [shownUrl, setShownUrl] = useState<string | null>(null);
   const pictureReady = url !== null && shownUrl === url;
+  const lyricText = lyrics.status === 'ready' && !lyrics.lyrics.instrumental && lyrics.lyrics.lines.some((line) => line.text.trim());
+  // Cover on the left with lyrics on the right; centered when the song has none.
+  const songLayout = lyrics.status === 'loading' || lyricText ? 'split' : 'center';
+  const gradientStyle = Object.fromEntries(gradient.map((color, index) => [`--g${index + 1}`, color])) as CSSProperties;
 
   // Grow out of the side panel on open, shrink back into it on close.
   useLayoutEffect(() => {
@@ -381,27 +510,33 @@ function VideoTheater({
     if (!element || !root) return;
     for (const flight of flights.current) flight.cancel();
     flights.current = [];
+    settle(element, scrim.current, root);
     element.classList.remove('vt-flying');
     const launch = (...animations: (Animation | null)[]) => {
       for (const animation of animations) {
         if (!animation) continue;
         flights.current.push(animation);
         element.classList.add('vt-flying');
-        animation.onfinish = () => {
+        const done = () => {
           flights.current = flights.current.filter((item) => item !== animation);
           if (!flights.current.length && !leaving) element.classList.remove('vt-flying');
         };
+        animation.onfinish = done;
+        animation.oncancel = done;
       }
     };
 
-    if (!opened.current) {
+    // First open, or reopened while it was still folding away: grow out of the panel again.
+    const reopened = opened.current && !leaving && wasLeaving.current;
+    wasLeaving.current = leaving;
+    if (!opened.current || reopened) {
       opened.current = true;
-      const origin = takeOrigin();
+      const origin = takeOrigin() ?? (reopened ? landing() : null);
       if (!origin) return;
       if (origin.frame) showPoster(poster.current, origin.frame);
       if (mode === 'fullscreen') { launch(fade(root, 'in')); return; }
-      launch(flyBetween(element, stageSubject(element, poster.current, origin.aspect), fit(origin.rect, origin.aspect), 'in'),
-        fade(scrim.current, 'in'));
+      const flight = flyBetween(element, stageSubject(element, poster.current, origin.aspect), fit(origin.rect, origin.aspect), 'in');
+      launch(flight ?? fade(root, 'in'), flight ? fade(scrim.current, 'in') : null);
       return;
     }
     if (!leaving) return;
@@ -411,8 +546,9 @@ function VideoTheater({
     if (target && target.aspect !== 1) onHandBack(grabFrame(element.querySelector<HTMLVideoElement>('video.music-video')));
     if (!target || mode === 'fullscreen') { launch(fade(root, 'out')); return; }
     const aspect = target.aspect === 1 ? 1 : own ?? target.aspect;
-    launch(flyBetween(element, stageSubject(element, poster.current, aspect), fit(target.rect, aspect), 'out'),
-      fade(scrim.current, 'out'));
+    // No panel picture to land on (the lyrics view hides it): fade out instead.
+    const flight = flyBetween(element, stageSubject(element, poster.current, aspect), fit(target.rect, aspect), 'out');
+    launch(flight ?? fade(root, 'out'), flight ? fade(scrim.current, 'out') : null);
   }, [leaving, mode, takeOrigin, landing, onHandBack]);
 
   // A held frame belongs to the video it came from.
@@ -509,10 +645,16 @@ function VideoTheater({
           if ((event.target as HTMLElement).closest('button, input')) return;
           onSwitchMode(mode === 'fullscreen' ? 'theater' : 'fullscreen');
         }}>
+        <div className="vt-song" data-hidden={pictureReady ? true : undefined} style={gradientStyle} aria-hidden="true">
+          <span /><span /><span />
+        </div>
         <div ref={poster} className="video-poster" aria-hidden="true" />
-        <div className="vt-cover" data-hidden={pictureReady ? true : undefined}>
+        <div className="vt-cover" data-layout={songLayout} data-hidden={pictureReady ? true : undefined}>
           <TrackArtwork url={artUrl} title={title} />
         </div>
+        {!pictureReady && songLayout === 'split' && (
+          <div className="vt-lyrics"><LyricsView state={lyrics} currentTime={currentTime} onSeek={onSeek} variant="theater" /></div>
+        )}
         {url && <MusicVideo url={url} currentTime={currentTime} playing={playing} onReady={ready} onFailed={onFailed} />}
         {(loading || (url !== null && !pictureReady)) && (
           <span className="video-progress vt-progress" role="status" aria-label="Loading music video" />
@@ -548,7 +690,9 @@ function VideoTheater({
             <div className="vt-meta" onClick={(event) => {
               if ((event.target as HTMLElement).closest('.inline-link')) onClose();
             }}>
-              <h2>{title}</h2>
+              <h2>{albumLink
+                ? <button type="button" className="inline-link title-link" title={`Go to ${albumLink.title}`} onClick={() => onOpenAlbum(albumLink)}>{title}</button>
+                : title}</h2>
               {artist && <p><ArtistNames text={artist} links={artists} /></p>}
             </div>
             <div className="vt-transport">{transport}</div>
@@ -562,6 +706,11 @@ function VideoTheater({
                   onChange={(event) => onVolume(Number(event.target.value))} />
               </div>
               <div className="vt-view-buttons">
+                {onVideoMode && (videoUnavailable
+                  ? <button type="button" className="ghost-icon" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
+                  : <button type="button" className="ghost-icon" aria-label={videoMode ? 'Show song' : 'Show music video'}
+                    aria-pressed={videoMode} title={videoMode ? 'Show song' : 'Music video'}
+                    onClick={() => onVideoMode(!videoMode)}><Icon name="video" /></button>)}
                 <button type="button" className="ghost-icon"
                   aria-label={mode === 'theater' ? 'Return to side panel' : 'Theater view'}
                   aria-pressed={mode === 'theater'}
