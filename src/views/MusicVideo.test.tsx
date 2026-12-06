@@ -123,8 +123,36 @@ it('avoids duplicate fullscreen buttons, supports theater + desktop fullscreen, 
   await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   expect(dialog.getAttribute('data-mode')).toBe('theater');
   await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  // Folds back into the side panel, then unmounts.
+  expect(document.body.querySelector('.video-theater')?.hasAttribute('data-leaving')).toBe(true);
+  await act(async () => { vi.advanceTimersByTime(500); });
   expect(document.body.querySelector('.video-theater')).toBeNull();
 
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+it('keeps the theater open while the next song loads and folds back when it has no video', async () => {
+  const track = (id: string) => ({ id, title: 'Song', artist: 'A', album: null, durationSec: 180, source: 'youtube' as const, artUrl: null, filePath: null, addedAt: 0 });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (id: string, video: { status: 'ready' | 'loading' | 'none'; url: string | null }) => root.render(
+    <NowPlaying snapshot={{ state: 'playing', positionSec: 1, durationSec: 180, queue: [], index: 0, shuffle: false, repeat: 'off', error: null, track: track(id) }}
+      volume={1} onTogglePlay={vi.fn()} onSeek={vi.fn()} onVolume={vi.fn()} onPrevious={vi.fn()} onNext={vi.fn()}
+      onShuffle={vi.fn()} onRepeat={vi.fn()} onSheet={vi.fn()} videoMode onVideoMode={vi.fn()} video={video} currentTime={() => 1} />);
+  await act(async () => render('yt:aaaaaaaaaaa', { status: 'ready', url: 'http://127.0.0.1:4000/a' }));
+  await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="Theater view"]')!.click(); });
+  await act(async () => render('yt:bbbbbbbbbbb', { status: 'loading', url: null }));
+  const theater = document.body.querySelector('.video-theater')!;
+  expect(theater.hasAttribute('data-leaving')).toBe(false);
+  expect(theater.querySelector('[aria-label="Loading music video"]')).not.toBeNull();
+  await act(async () => render('yt:bbbbbbbbbbb', { status: 'ready', url: 'http://127.0.0.1:4000/b' }));
+  expect(theater.querySelector('video')?.getAttribute('src')).toBe('http://127.0.0.1:4000/b');
+  await act(async () => render('yt:ccccccccccc', { status: 'none', url: null }));
+  expect(document.body.querySelector('.video-theater')?.hasAttribute('data-leaving')).toBe(true);
+  await act(async () => { vi.advanceTimersByTime(500); });
+  expect(document.body.querySelector('.video-theater')).toBeNull();
   await act(async () => root.unmount());
   container.remove();
 });

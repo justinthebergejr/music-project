@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const SYNC_MS = 100;
 /** Past this, nudging the rate would take too long: jump instead. */
@@ -8,14 +8,43 @@ const IN_SYNC = 0.04;
 /** A video seek takes a moment to decode; land a little ahead so it arrives in sync. */
 const SEEK_LEAD = 0.15;
 const MAX_RATE_CHANGE = 0.1;
+/** No picture this long after it should be playing: treat the video as failed. */
+const STALL_MS = 12_000;
 
 /**
  * Muted video layer that follows what is being heard. It never produces sound and never
  * touches the audio graph: the player's audio stays the single source of playback.
  * Small drift is corrected by easing the playback rate; only large gaps seek.
  */
-export function MusicVideo({ url, playing, currentTime }: { url: string; playing: boolean; currentTime: () => number }) {
+export function MusicVideo({ url, playing, currentTime, onReady, onFailed }: {
+  url: string; playing: boolean; currentTime: () => number;
+  /** First frame decoded: the picture is really there. */
+  onReady?: (url: string) => void;
+  /** Error, or no picture for `STALL_MS`: the caller falls back to the cover. */
+  onFailed?: (url: string) => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
+  const callbacks = useRef({ onReady, onFailed });
+  callbacks.current = { onReady, onFailed };
+  /** Fade the picture in over whatever is behind it (cover or held frame) once it really exists. */
+  const [shown, setShown] = useState<string | null>(null);
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    let settled = false;
+    const ready = () => { if (!settled) { settled = true; setShown(url); callbacks.current.onReady?.(url); } };
+    const failed = () => { settled = true; callbacks.current.onFailed?.(url); };
+    if (element.readyState >= 2) ready();
+    const watchdog = window.setTimeout(() => { if (!settled && element.readyState < 2) failed(); }, STALL_MS);
+    element.addEventListener('loadeddata', ready);
+    element.addEventListener('error', failed);
+    return () => {
+      window.clearTimeout(watchdog);
+      element.removeEventListener('loadeddata', ready);
+      element.removeEventListener('error', failed);
+    };
+  }, [url]);
 
   useEffect(() => {
     const element = video.current;
@@ -41,5 +70,6 @@ export function MusicVideo({ url, playing, currentTime }: { url: string; playing
     return () => { window.clearInterval(timer); element.removeEventListener('loadedmetadata', sync); };
   }, [url, playing, currentTime]);
 
-  return <video ref={video} className="music-video" src={url} muted playsInline preload="auto" aria-label="Music video" />;
+  return <video ref={video} className="music-video" src={url} muted playsInline preload="auto" aria-label="Music video"
+    data-ready={shown === url ? true : undefined} />;
 }

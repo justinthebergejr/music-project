@@ -164,10 +164,22 @@ impl FastResolver {
                 url.as_str() == HOME
             })
             .on_page_load(move |window, payload| {
-                if payload.event() == PageLoadEvent::Finished && payload.url().as_str() == HOME {
-                    match window.eval(BUNDLE) {
-                        Ok(()) => on_load.injected.store(true, Ordering::SeqCst),
-                        Err(_) => eprintln!("[fast] script injection failed"),
+                if payload.url().as_str() != HOME { return; }
+                match payload.event() {
+                    // A real (re)load of the page: it needs the script again.
+                    PageLoadEvent::Started => on_load.injected.store(false, Ordering::SeqCst),
+                    // WebView2 also reports "finished" after each answer, because every
+                    // answer is a navigation we cancel. Injecting again on those restarted
+                    // youtubei.js and BotGuard in the same page, which answered "ready",
+                    // which injected again: a loop that grew this window by gigabytes.
+                    PageLoadEvent::Finished => {
+                        if on_load.injected.swap(true, Ordering::SeqCst) { return; }
+                        // Belt and braces: the page itself also refuses a second copy.
+                        let script = format!("if (!window.__maliceLoaded) {{ window.__maliceLoaded = true;\n{BUNDLE}\n}}");
+                        if window.eval(script).is_err() {
+                            on_load.injected.store(false, Ordering::SeqCst);
+                            eprintln!("[fast] script injection failed");
+                        }
                     }
                 }
             });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { musicVideoFor, videoStream } from '../../core/platform/music';
 import type { Track } from '../../core/library/types';
 
@@ -38,5 +38,11 @@ export function useMusicVideo(track: Track | null, enabled: boolean) {
     // The track object changes identity on every snapshot; the key is the identity.
   }, [key, id]);
 
-  return state.key === key ? state : { key, status: (key ? 'finding' : 'off') as VideoStatus, url: null };
+  /** The stream would not play (error or no picture): show the cover instead. */
+  const fail = useCallback((url: string) => {
+    setState((current) => current.url === url ? { key: current.key, status: 'error', url: null } : current);
+  }, []);
+
+  const current = state.key === key ? state : { key, status: (key ? 'finding' : 'off') as VideoStatus, url: null };
+  return { ...current, fail };
 }

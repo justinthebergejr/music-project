@@ -399,7 +399,12 @@ fn artist_page(id: &str, auth: Option<Auth<'_>>) -> Result<Artist, String> {
     };
     let top = artist.top_releases;
     let albums = releases(top.albums);
-    let singles = releases(top.singles);
+    // ytmapi-rs 0.3.4 only reads the Albums shelf (its Singles branch is a stub), so
+    // read "Singles" / "Singles & EPs" from the page ourselves.
+    let singles = match releases(top.singles) {
+        found if !found.is_empty() => found,
+        _ => singles_shelf(&raw, &artist.name),
+    };
     let songs_playlist = top.songs.as_ref().map(|s| s.browse_id.get_raw().to_owned())
         .filter(|id| validate_collection(id, CollectionKind::Playlist).is_ok());
     let songs = top.songs.map(|s| s.results).unwrap_or_default().into_iter().map(|s| {
@@ -424,6 +429,25 @@ fn artist_page(id: &str, auth: Option<Auth<'_>>) -> Result<Artist, String> {
         subscribers: artist.subscribers, art_url: artwork(&artist.thumbnails),
         songs_playlist, songs, albums, singles, playlists: Vec::new(), kind: "artist", verified: None,
     })
+}
+
+/// Album cards from the artist page's singles/EPs carousel.
+fn singles_shelf(raw: &str, artist: &str) -> Vec<Item> {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(raw) else { return Vec::new() };
+    let mut shelves = Vec::new();
+    collect_key(&json, "musicCarouselShelfRenderer", &mut |shelf| shelves.push(shelf.clone()));
+    for shelf in &shelves {
+        let title = shelf.pointer("/header/musicCarouselShelfBasicHeaderRenderer/title")
+            .map(|t| text(Some(t))).unwrap_or_default().to_ascii_lowercase();
+        if !matches!(title.as_str(), "singles" | "singles & eps" | "singles and eps" | "eps") { continue; }
+        let cards = shelf.get("contents").and_then(|c| c.as_array()).map(Vec::as_slice).unwrap_or(&[]);
+        return cards.iter().filter_map(|card| card.get("musicTwoRowItemRenderer"))
+            .filter_map(card_item)
+            .filter(|item| item.kind == "album")
+            .map(|mut item| { if item.artist.is_empty() { item.artist = artist.to_owned(); } item })
+            .take(MAX_ITEMS).collect();
+    }
+    Vec::new()
 }
 
 /// A plain channel page read directly: header, uploads, and any linked albums.
@@ -1301,6 +1325,27 @@ mod tests {
         assert_eq!(avatar_url("https://lh3.googleusercontent.com/a/x=s96").as_deref(), Some("https://lh3.googleusercontent.com/a/x=s96"));
         assert_eq!(avatar_url("https://evil.example/yt3.ggpht.com/x"), None);
         assert_eq!(avatar_url("http://yt3.ggpht.com/x"), None);
+    }
+
+    #[test]
+    fn singles_are_read_from_the_singles_carousel() {
+        let card = |id: &str, title: &str| serde_json::json!({"musicTwoRowItemRenderer": {
+            "title": {"runs": [{"text": title}]},
+            "subtitle": {"runs": [{"text": "Single"}, {"text": " • "}, {"text": "2024"}]},
+            "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+                {"url": "https://lh3.googleusercontent.com/s=w544-h544", "width": 544, "height": 544}]}}},
+            "navigationEndpoint": {"browseEndpoint": {"browseId": id}}}});
+        let shelf = |title: &str, cards: Vec<serde_json::Value>| serde_json::json!({"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": title}]}}},
+            "contents": cards}});
+        let page = serde_json::json!({"contents": [
+            shelf("Albums", vec![card("MPREb_album00001", "Long one")]),
+            shelf("Singles & EPs", vec![card("MPREb_single0001", "Short one"), card("MPREb_single0002", "Another")]),
+        ]}).to_string();
+        let singles = singles_shelf(&page, "Some Artist");
+        assert_eq!(singles.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Short one", "Another"]);
+        assert!(singles.iter().all(|s| s.kind == "album" && s.art_url.is_some()));
+        assert!(singles_shelf("{}", "x").is_empty());
     }
 
     #[test]

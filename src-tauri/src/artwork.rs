@@ -47,31 +47,21 @@ pub(crate) fn safe_artwork_url(raw: &str) -> Option<String> {
     // Protocol-relative URLs are common in Music responses.
     let absolute;
     let raw = if let Some(rest) = raw.strip_prefix("//") { absolute = format!("https://{rest}"); absolute.as_str() } else { raw };
-    let mut url = Url::parse(raw).ok()?;
-    // Mixes and some playlists use mirror hosts of the same CDNs (i9.ytimg.com,
-    // lh5.googleusercontent.com, yt3.ggpht.com). Map them onto the allowlisted names
-    // instead of widening the image policy.
-    if let Some(host) = url.host_str().map(|h| canonical_image_host(h).to_owned()) {
-        url.set_host(Some(&host)).ok()?;
-    }
-    let allowed = ["i.ytimg.com", "img.youtube.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com"];
+    let url = Url::parse(raw).ok()?;
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
         || !matches!(url.port(), None | Some(443))
-        || !allowed.contains(&url.host_str()?)
+        || !ARTWORK_HOSTS.contains(&url.host_str()?)
     {
         return None;
     }
     Some(url.to_string())
 }
 
-fn canonical_image_host(host: &str) -> &str {
-    let numbered = |prefix: &str, suffix: &str| host.strip_prefix(prefix).and_then(|rest| rest.strip_suffix(suffix))
-        .is_some_and(|digits| !digits.is_empty() && digits.len() <= 2 && digits.bytes().all(|b| b.is_ascii_digit()));
-    if host == "yt3.ggpht.com" { "yt3.googleusercontent.com" }
-    else if numbered("i", ".ytimg.com") { "i.ytimg.com" }
-    else if numbered("lh", ".googleusercontent.com") { "lh3.googleusercontent.com" }
-    else { host }
-}
+/// Mixes and some playlists use numbered mirrors of the same CDNs. Their URLs can be
+/// signed for that host, so they are allowed as-is rather than rewritten.
+const ARTWORK_HOSTS: [&str; 17] = [
+    "i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com", "i5.ytimg.com", "i6.ytimg.com", "i7.ytimg.com", "i8.ytimg.com", "i9.ytimg.com", "img.youtube.com", "lh3.googleusercontent.com", "lh4.googleusercontent.com", "lh5.googleusercontent.com", "lh6.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com",
+];
 
 pub(crate) fn music_cover(video_id: &str) -> Option<String> {
     if video_id.len() != 11 || !video_id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
@@ -147,10 +137,10 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn mirror_image_hosts_map_onto_the_allowlist() {
-        assert_eq!(safe_artwork_url("https://i9.ytimg.com/vi/a/mq.jpg?sqp=x").as_deref(), Some("https://i.ytimg.com/vi/a/mq.jpg?sqp=x"));
-        assert_eq!(safe_artwork_url("https://lh5.googleusercontent.com/abc=w544").as_deref(), Some("https://lh3.googleusercontent.com/abc=w544"));
-        assert_eq!(safe_artwork_url("https://yt3.ggpht.com/x=s120").as_deref(), Some("https://yt3.googleusercontent.com/x=s120"));
+    fn mirror_image_hosts_stay_intact() {
+        assert_eq!(safe_artwork_url("https://i9.ytimg.com/vi/a/mq.jpg?sqp=x").as_deref(), Some("https://i9.ytimg.com/vi/a/mq.jpg?sqp=x"));
+        assert_eq!(safe_artwork_url("https://lh5.googleusercontent.com/abc=w544").as_deref(), Some("https://lh5.googleusercontent.com/abc=w544"));
+        assert_eq!(safe_artwork_url("https://yt3.ggpht.com/x=s120").as_deref(), Some("https://yt3.ggpht.com/x=s120"));
         assert_eq!(safe_artwork_url("//i.ytimg.com/vi/a/hq.jpg").as_deref(), Some("https://i.ytimg.com/vi/a/hq.jpg"));
         assert_eq!(safe_artwork_url("https://i999.ytimg.com/x"), None);
         assert_eq!(safe_artwork_url("https://ix.ytimg.com/x"), None);
