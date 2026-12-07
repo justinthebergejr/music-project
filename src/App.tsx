@@ -3,6 +3,7 @@ import { setFullscreenWindow } from './core/platform/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
 import './ComprehensiveArtworkTheme.css';
+import './DynamicContrast.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
 import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
@@ -47,6 +48,24 @@ import { useComprehensiveArtworkTheme } from './features/theme/useComprehensiveA
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
+
+// Calculate relative luminance of a color (0-1, per WCAG)
+function calculateLuminance(hex: string): number {
+  try {
+    const rgb = parseInt(hex.slice(1), 16);
+    const r = ((rgb >> 16) & 0xFF) / 255;
+    const g = ((rgb >> 8) & 0xFF) / 255;
+    const b = (rgb & 0xFF) / 255;
+
+    const [rs, gs, bs] = [r, g, b].map(c =>
+      c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+    );
+
+    return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+  } catch {
+    return 0.5; // Default to neutral
+  }
+}
 
 // Helper to adjust hex color brightness
 function stored(key: string, fallback: boolean): boolean {
@@ -258,7 +277,7 @@ export default function App() {
   useEffect(() => () => { visualizerRef.current?.dispose(); visualizerRef.current = null; }, []);
 
 
-  // Comprehensive artwork-driven theming: apply all colors to CSS variables
+  // Comprehensive artwork-driven theming with dynamic contrast
   useEffect(() => {
     const root = document.documentElement;
     
@@ -274,6 +293,27 @@ export default function App() {
     // Apply gradient colors for backgrounds
     for (let i = 0; i < artworkTheme.gradient.length; i++) {
       root.style.setProperty(`--gradient-${i + 1}`, artworkTheme.gradient[i]);
+    }
+    
+    // Calculate dynamic foreground colors based on accent luminance
+    const accentLuminance = calculateLuminance(artworkTheme.accent);
+    const isLightAccent = accentLuminance > 0.5;
+    
+    // Choose foreground colors for maximum contrast
+    if (isLightAccent) {
+      // Light background: use dark text
+      root.style.setProperty('--fg-primary', '#1a1a1a');
+      root.style.setProperty('--fg-secondary', '#333333');
+      root.style.setProperty('--fg-icon', '#1a1a1a');
+      root.style.setProperty('--fg-button', '#1a1a1a');
+      root.style.setProperty('--fg-muted', '#666666');
+    } else {
+      // Dark background: use light text
+      root.style.setProperty('--fg-primary', '#FFFFFF');
+      root.style.setProperty('--fg-secondary', '#E8E8ED');
+      root.style.setProperty('--fg-icon', '#FFFFFF');
+      root.style.setProperty('--fg-button', '#FFFFFF');
+      root.style.setProperty('--fg-muted', '#AAA5B0');
     }
     
     // Update visualizer with new accent color

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { safeArtworkUrl } from '../../core/library/artwork';
-import { extractArtworkPalette, extractArtworkGradient } from '../../core/theme/artwork';
+import { extractVibrantArtworkPalette, extractArtworkGradient } from '../../core/theme/artwork';
 import { CORAL_PALETTE } from '../../core/theme/tokens';
 
 /**
@@ -42,9 +42,9 @@ export function useComprehensiveArtworkTheme(artUrl: string | null, enabled = tr
     const signal = new AbortController();
     let cancelled = false;
 
-    // Extract both palette and gradient in parallel
+    // Extract vibrant palette and gradient in parallel
     Promise.all([
-      extractArtworkPalette(url, signal.signal),
+      extractVibrantArtworkPalette(url, signal.signal),
       extractArtworkGradient(url, signal.signal),
     ])
       .then(([palette, gradient]) => {
@@ -53,8 +53,8 @@ export function useComprehensiveArtworkTheme(artUrl: string | null, enabled = tr
             accent: palette.accent,
             onAccent: palette.onAccent,
             accentSoft: palette.accentSoft,
-            accentDark: darkenColor(palette.accent, 0.3),
-            accentLight: lightenColor(palette.accent, 0.2),
+            accentDark: palette.accentDark || darkenColor(palette.accent, 0.3),
+            accentLight: palette.accentLight || lightenColor(palette.accent, 0.2),
             gradient,
             hasArtwork: true,
           });
