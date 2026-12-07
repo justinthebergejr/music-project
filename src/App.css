@@ -1806,6 +1806,9 @@ h1, h2, h3, p { margin: 0; }
 .np-head-views .ghost-icon { width: 32px; height: 32px; color: #cfc6c2; }
 .np-head-views .ghost-icon:hover:not(:disabled) { color: #fff; background: #ffffff14; }
 .np-head .art { width: 60px; border-radius: 8px; box-shadow: 0 8px 20px #0007; }
+.np-head-art { display: block; aspect-ratio: 1; overflow: hidden; }
+.np-head-art .track-artwork, .np-head-art .artwork-fallback { border-radius: inherit; }
+.np-head-art .artwork-fallback svg { width: 24px; height: 24px; }
 .np-head .title-stack { min-width: 0; }
 .np-head .row-title, .np-head .row-subtitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-head .row-title { font-family: var(--heading); font-size: 18px; font-weight: 800; color: #fff; }

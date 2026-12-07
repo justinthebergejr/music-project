@@ -362,9 +362,11 @@ export function NowPlaying({
           </button>
         )}
       </div>
-      {compactPlayer && (
-        <div className="np-head">
-          <Artwork url={track?.artUrl ?? null} icon="music" />
+      {/* Header for the folded player card; hidden by CSS until a tab opens. */}
+        <div className="np-head" aria-hidden={!compactPlayer || undefined}>
+          {/* The hero's own high-resolution image, kept mounted: it is already loaded and
+              decoded when the cover flies into this spot, so it doesn't blank or blur. */}
+          <span className="art np-head-art"><TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} /></span>
           <span className="title-stack">
             <span className="row-title">{albumLink && track
               ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
@@ -373,7 +375,6 @@ export function NowPlaying({
           </span>
           {actions}
         </div>
-      )}
       <div ref={hero} className="np-hero" data-video={videoUrl ? true : undefined}
         data-picture={heroPicture ? true : undefined}
         data-controls={inlineVideoControlsVisible ? 'visible' : undefined}
