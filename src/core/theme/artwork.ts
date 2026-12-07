@@ -1,15 +1,9 @@
 import { readArtwork } from '../platform/artwork';
 import { gradientFromPixels, paletteFromPixels, type ArtworkPalette } from './palette';
-import { extractVibrantPalette } from './vibrancePreservingPalette';
 
 /** One small sample per artwork, independent of the audio animation loop. */
 export async function extractArtworkPalette(url: string, signal: AbortSignal): Promise<ArtworkPalette> {
   return paletteFromPixels(await samplePixels(url, signal));
-}
-
-/** Extract vibrant, saturated colors while preserving artwork character. */
-export async function extractVibrantArtworkPalette(url: string, signal: AbortSignal): Promise<ArtworkPalette> {
-  return extractVibrantPalette(await samplePixels(url, signal));
 }
 
 /** Colors for the lyrics background, from the same small sample. */

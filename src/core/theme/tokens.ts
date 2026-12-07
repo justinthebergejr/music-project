@@ -2,8 +2,6 @@ export interface ArtworkPalette {
   accent: string;
   onAccent: string;
   accentSoft: string;
-  accentDark?: string;
-  accentLight?: string;
 }
 
 /** Default app identity, independent of the current album cover. */
