@@ -45,20 +45,6 @@ import musicNotices from '../docs/third-party-notices.md?raw';
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
 
 // Helper to adjust hex color brightness
-function adjustBrightness(hex: string, factor: number): string {
-  const color = hex.replace('#', '');
-  const r = parseInt(color.substring(0, 2), 16);
-  const g = parseInt(color.substring(2, 4), 16);
-  const b = parseInt(color.substring(4, 6), 16);
-  
-  const adjusted = (value: number) => {
-    const val = Math.round(value * (1 + factor));
-    return Math.max(0, Math.min(255, val));
-  };
-  
-  return `#${adjusted(r).toString(16).padStart(2, '0')}${adjusted(g).toString(16).padStart(2, '0')}${adjusted(b).toString(16).padStart(2, '0')}`;
-}
-
 function stored(key: string, fallback: boolean): boolean {
   try { const value = localStorage.getItem(key); return value === null ? fallback : value === '1'; } catch { return fallback; }
 }
@@ -178,50 +164,10 @@ export default function App() {
     return Math.max(0, player.currentTime() - latency);
   }, [engine, player]);
 
-  // Apply color scheme from setup or settings
-  useEffect(() => {
-    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
-    const customColor = localStorage.getItem('malice:custom-color');
-    
-    const root = document.documentElement;
-    if (colorScheme === 'custom' && customColor) {
-      root.style.setProperty('--accent', customColor);
-      const softColor = adjustBrightness(customColor, -0.5);
-      const rowColor = adjustBrightness(customColor, -0.7);
-      root.style.setProperty('--accent-soft', softColor);
-      root.style.setProperty('--accent-row', rowColor);
-    } else {
-      root.style.setProperty('--accent', '#FF664D'); // Default coral
-      root.style.setProperty('--accent-soft', '#49302f');
-      root.style.setProperty('--accent-row', '#33201d');
-    }
-  }, [setupComplete]);
 
   // Handle setup completion
-  const handleSetupComplete = useCallback((state: SetupState) => {
-    // Store setup preferences
+  const handleSetupComplete = useCallback((_state: SetupState) => {
     localStorage.setItem('malice:setup-complete', 'true');
-    localStorage.setItem('malice:color-scheme', state.colorScheme);
-    if (state.customColor) {
-      localStorage.setItem('malice:custom-color', state.customColor);
-    }
-    
-    // Apply color scheme immediately
-    const root = document.documentElement;
-    if (state.colorScheme === 'custom' && state.customColor) {
-      root.style.setProperty('--accent', state.customColor);
-      // Also set accent-soft and accent-row variants
-      // Darken the custom color by 50% for soft variant
-      const softColor = adjustBrightness(state.customColor, -0.5);
-      const rowColor = adjustBrightness(state.customColor, -0.7);
-      root.style.setProperty('--accent-soft', softColor);
-      root.style.setProperty('--accent-row', rowColor);
-    } else {
-      root.style.setProperty('--accent', '#FF664D');
-      root.style.setProperty('--accent-soft', '#49302f');
-      root.style.setProperty('--accent-row', '#33201d');
-    }
-    
     setSetupComplete(true);
   }, []);
 
