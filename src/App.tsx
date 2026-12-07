@@ -13,6 +13,7 @@ import { isTauri } from './core/platform/runtime';
 import { musicTrack, type MusicItem } from './core/music/types';
 import type { Track } from './core/library/types';
 import { CORAL_PALETTE } from './core/theme/tokens';
+
 import { usePlayer } from './features/player/usePlayer';
 import { useMusicVideo } from './features/player/useMusicVideo';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
@@ -40,6 +41,7 @@ import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
 import { Setup, type SetupState } from './views/Setup';
 import { usePlaybackSpeed } from './features/playbackSpeed/usePlaybackSpeed';
+import { extractArtworkPalette } from './core/theme/artwork';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
@@ -166,8 +168,58 @@ export default function App() {
 
 
   // Handle setup completion
-  const handleSetupComplete = useCallback((_state: SetupState) => {
+  
+
+  // Apply color scheme from setup
+  useEffect(() => {
+    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
+    const customColor = localStorage.getItem('malice:custom-color');
+    const root = document.documentElement;
+    
+    if (colorScheme === 'custom' && customColor) {
+      // Apply custom color to accent
+      root.style.setProperty('--accent', customColor);
+    } else {
+      // Default coral palette
+      root.style.setProperty('--accent', '#FF664D');
+      root.style.setProperty('--on-accent', '#20120E');
+      root.style.setProperty('--accent-soft', '#49302F');
+    }
+  }, [setupComplete]);
+
+  // Handle cover art color extraction when needed
+  useEffect(() => {
+    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
+    if (colorScheme !== 'coverArt' || !snapshot.track?.artUrl) return;
+    
+    const signal = new AbortController();
+    void extractArtworkPalette(snapshot.track.artUrl, signal.signal)
+      .then((palette) => {
+        if (!signal.signal.aborted) {
+          const root = document.documentElement;
+          root.style.setProperty('--accent', palette.accent);
+          root.style.setProperty('--on-accent', palette.onAccent);
+          root.style.setProperty('--accent-soft', palette.accentSoft);
+        }
+      })
+      .catch(() => {
+        // Fall back to default on error
+        const root = document.documentElement;
+        root.style.setProperty('--accent', '#FF664D');
+        root.style.setProperty('--on-accent', '#20120E');
+        root.style.setProperty('--accent-soft', '#49302F');
+      });
+    
+    return () => signal.abort();
+  }, [snapshot.track?.artUrl, setupComplete]);
+
+  // Handle setup completion with color scheme storage
+  const handleSetupComplete = useCallback((state: SetupState) => {
     localStorage.setItem('malice:setup-complete', 'true');
+    localStorage.setItem('malice:color-scheme', state.colorScheme);
+    if (state.customColor) {
+      localStorage.setItem('malice:custom-color', state.customColor);
+    }
     setSetupComplete(true);
   }, []);
 

@@ -3,6 +3,8 @@ import '../styles/setup.css';
 import type { AccountPhase, AccountProfile } from '../core/platform/account';
 
 export interface SetupState {
+  colorScheme: 'default' | 'custom' | 'coverArt';
+  customColor?: string;
   signedIn: boolean;
   completed: boolean;
 }
@@ -21,13 +23,24 @@ interface SetupProps {
 /**
  * First-run setup wizard for Malice
  * 
- * Per design system guidelines, the app uses shared coral/warm-gray tokens.
- * No color customization: artwork does not replace the app's accent colors.
- * Setup focuses on YouTube Music sign-in only.
+ * Color scheme options:
+ * - Default: Shared coral/warm-gray tokens per design system
+ * - Custom: User picks a brand color (applies to accent only)
+ * - Cover Art Inspired: Uses Material 3 palette extraction from album artwork
+ * 
+ * Note: "Cover Art Inspired" uses the retained Material 3 infrastructure.
+ * When enabled, colors derive from artwork using palette extraction.
+ * When no artwork available, falls back to neutral silver tones.
  */
 export const Setup: React.FC<SetupProps> = ({ onComplete, account, onConnect }) => {
   const [step, setStep] = useState<'welcome' | 'signin' | 'complete'>('welcome');
+  const [colorScheme, setColorScheme] = useState<'default' | 'custom' | 'coverArt'>('default');
+  const [customColor, setCustomColor] = useState<string>('#FF664D'); // Default coral
   const signedIn = account?.phase === 'connected';
+
+  const handleColorSchemeChange = (scheme: 'default' | 'custom' | 'coverArt') => {
+    setColorScheme(scheme);
+  };
 
   const handleNext = () => {
     if (step === 'welcome') {
@@ -60,12 +73,18 @@ export const Setup: React.FC<SetupProps> = ({ onComplete, account, onConnect }) 
 
   const handleStartExploring = () => {
     const finalState: SetupState = {
+      colorScheme,
+      customColor: colorScheme === 'custom' ? customColor : undefined,
       signedIn,
       completed: true,
     };
     
     // Store setup completion in localStorage
     localStorage.setItem('malice:setup-complete', 'true');
+    localStorage.setItem('malice:color-scheme', colorScheme);
+    if (customColor && colorScheme === 'custom') {
+      localStorage.setItem('malice:custom-color', customColor);
+    }
     
     onComplete(finalState);
   };
@@ -79,14 +98,75 @@ export const Setup: React.FC<SetupProps> = ({ onComplete, account, onConnect }) 
             <p className="setup-subtitle">🎵 A beautiful YouTube Music client</p>
 
             <div className="setup-section">
-              <h2 className="setup-heading">What you can do</h2>
-              <ul className="setup-features">
-                <li>Stream from your YouTube Music library</li>
-                <li>Control playback speed (0.75x–2.0x)</li>
-                <li>Fine-tune with a 10-band equalizer</li>
-                <li>Manage lyrics, offline files, and cache</li>
-                <li>Beautiful dark interface on Windows & macOS</li>
-              </ul>
+              <h2 className="setup-heading">Choose your color scheme</h2>
+
+              <div className="color-option">
+                <input
+                  type="radio"
+                  id="scheme-default"
+                  name="colorScheme"
+                  value="default"
+                  checked={colorScheme === 'default'}
+                  onChange={() => handleColorSchemeChange('default')}
+                />
+                <label htmlFor="scheme-default" className="color-label">
+                  <div className="color-title">Malice Default</div>
+                  <div className="color-description">Warm grays with coral accents</div>
+                  <div className="color-preview default-preview">
+                    <div className="preview-bg" />
+                    <div className="preview-accent" style={{ backgroundColor: '#FF664D' }} />
+                  </div>
+                </label>
+              </div>
+
+              <div className="color-option">
+                <input
+                  type="radio"
+                  id="scheme-custom"
+                  name="colorScheme"
+                  value="custom"
+                  checked={colorScheme === 'custom'}
+                  onChange={() => handleColorSchemeChange('custom')}
+                />
+                <label htmlFor="scheme-custom" className="color-label">
+                  <div className="color-title">Custom Color</div>
+                  <div className="color-description">Pick any brand color you love</div>
+                  {colorScheme === 'custom' && (
+                    <div className="color-picker-wrapper">
+                      <input
+                        type="color"
+                        value={customColor}
+                        onChange={(e) => setCustomColor(e.target.value)}
+                        className="color-picker"
+                      />
+                      <span className="color-value">{customColor}</span>
+                    </div>
+                  )}
+                  <div className="color-preview">
+                    <div className="preview-bg" />
+                    <div className="preview-accent" style={{ backgroundColor: customColor }} />
+                  </div>
+                </label>
+              </div>
+
+              <div className="color-option">
+                <input
+                  type="radio"
+                  id="scheme-coverart"
+                  name="colorScheme"
+                  value="coverArt"
+                  checked={colorScheme === 'coverArt'}
+                  onChange={() => handleColorSchemeChange('coverArt')}
+                />
+                <label htmlFor="scheme-coverart" className="color-label">
+                  <div className="color-title">Cover Art Inspired</div>
+                  <div className="color-description">App color changes with every song</div>
+                  <div className="color-note">Uses artwork palette extraction</div>
+                  <div className="color-preview cover-preview">
+                    <div className="preview-gradient" />
+                  </div>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -163,16 +243,20 @@ export const Setup: React.FC<SetupProps> = ({ onComplete, account, onConnect }) 
                 <div className="checklist-item">
                   <span className="checkmark">✓</span>
                   <div>
-                    <div className="item-label">YouTube Music account</div>
-                    <div className="item-value">{signedIn ? 'Connected' : 'Skipped'}</div>
+                    <div className="item-label">Color scheme</div>
+                    <div className="item-value">
+                      {colorScheme === 'default' && 'Malice Default'}
+                      {colorScheme === 'custom' && `Custom Color (${customColor})`}
+                      {colorScheme === 'coverArt' && 'Cover Art Inspired'}
+                    </div>
                   </div>
                 </div>
 
                 <div className="checklist-item">
                   <span className="checkmark">✓</span>
                   <div>
-                    <div className="item-label">Ready to explore</div>
-                    <div className="item-value">Start listening now</div>
+                    <div className="item-label">YouTube Music account</div>
+                    <div className="item-value">{signedIn ? 'Connected' : 'Skipped'}</div>
                   </div>
                 </div>
               </div>
