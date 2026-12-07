@@ -111,7 +111,8 @@ h1, h2, h3, p { margin: 0; }
 .product-shell[data-player='mini'] { --player-col: var(--mini-w); }
 
 .title-bar {
-  grid-column: 2 / 4;
+  /* Full width: the sidebar starts under it, as the page and player do. */
+  grid-column: 1 / 4;
   grid-row: 1;
   display: flex;
   align-items: center;
@@ -252,12 +253,11 @@ h1, h2, h3, p { margin: 0; }
 /* ---- Navigation ------------------------------------------------------------------- */
 .side-nav {
   grid-column: 1;
-  grid-row: 1 / 3;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin-top: var(--gap);
   padding: 8px;
   border-radius: var(--radius-panel);
   background: var(--bg);
@@ -273,12 +273,15 @@ h1, h2, h3, p { margin: 0; }
   margin-bottom: 14px;
 }
 /*
- * macOS keeps native traffic lights over the top-left corner, placed by
- * trafficLightPosition (x 13, y 36) so the 54px group sits centered in the 64px rail with
- * its bottom 32 window points down. The logo starts 10pt below that. The lights don't zoom
- * with the page, so the clearance is divided by the UI scale.
+ * macOS: the native traffic lights sit at the start of the title bar, placed by
+ * trafficLightPosition (x 13, y 36), which centers them in its 52pt height. They don't
+ * zoom with the page, so the bar's height and the room kept for them are divided by the UI
+ * scale to stay in step. Elsewhere the window buttons are on the right and the bar starts
+ * at the left edge.
  */
-.product-shell[data-mac] .nav-brand { padding-top: max(0px, calc(42px / var(--ui-scale, 1) - 16px)); }
+.product-shell[data-mac] { --title-h: calc(52px / var(--ui-scale, 1)); }
+.product-shell[data-mac] .title-bar,
+.product-shell[data-mac][data-layout='compact'] .title-bar { padding-left: calc(72px / var(--ui-scale, 1)); }
 .logo-button { padding: 0; border: 0; border-radius: 12px; flex: none; }
 .logo-button:hover:not(:disabled) { background: transparent; filter: brightness(1.06); }
 .logo-button:active:not(:disabled) { transform: none; }
@@ -1999,7 +2002,6 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- Compact (taller than wide) layout ---------------------------------------------- */
 .product-shell[data-layout='compact'] {
-  --title-h: 52px;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--title-h) minmax(0, 1fr) auto auto;
   row-gap: var(--gap);
