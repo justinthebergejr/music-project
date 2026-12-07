@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import { setFullscreenWindow } from './core/platform/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
+import './ComprehensiveArtworkTheme.css';
+import './DynamicContrast.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
 import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
@@ -13,6 +15,7 @@ import { isTauri } from './core/platform/runtime';
 import { musicTrack, type MusicItem } from './core/music/types';
 import type { Track } from './core/library/types';
 import { CORAL_PALETTE } from './core/theme/tokens';
+
 import { usePlayer } from './features/player/usePlayer';
 import { useMusicVideo } from './features/player/useMusicVideo';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
@@ -38,10 +41,33 @@ import { SearchPage } from './views/pages/SearchPage';
 import { ArtistPage, DiscographyPage } from './views/pages/ArtistPage';
 import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
+import { Setup, type SetupState } from './views/Setup';
+import { usePlaybackSpeed } from './features/playbackSpeed/usePlaybackSpeed';
+import { extractArtworkPalette } from './core/theme/artwork';
+import { useComprehensiveArtworkTheme } from './features/theme/useComprehensiveArtworkTheme';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
 
+// Calculate relative luminance of a color (0-1, per WCAG)
+function calculateLuminance(hex: string): number {
+  try {
+    const rgb = parseInt(hex.slice(1), 16);
+    const r = ((rgb >> 16) & 0xFF) / 255;
+    const g = ((rgb >> 8) & 0xFF) / 255;
+    const b = (rgb & 0xFF) / 255;
+
+    const [rs, gs, bs] = [r, g, b].map(c =>
+      c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+    );
+
+    return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+  } catch {
+    return 0.5; // Default to neutral
+  }
+}
+
+// Helper to adjust hex color brightness
 function stored(key: string, fallback: boolean): boolean {
   try { const value = localStorage.getItem(key); return value === null ? fallback : value === '1'; } catch { return fallback; }
 }
@@ -73,10 +99,21 @@ export default function App() {
   const [filter, setFilter] = useState<SearchFilter>('all');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [setupComplete, setSetupComplete] = useState(() => {
+    return localStorage.getItem('malice:setup-complete') === 'true';
+  });
+  
+  const { speed: playbackSpeed, changeSpeed } = usePlaybackSpeed(player);
 
   const nav = useNavigation();
   const { route, go } = nav;
-  const palette = CORAL_PALETTE;
+  // Always extract theme from currently playing track artwork
+  const artworkTheme = useComprehensiveArtworkTheme(snapshot.track?.artUrl ?? null);
+  const palette = artworkTheme.hasArtwork ? artworkTheme : { 
+    accent: CORAL_PALETTE.accent,
+    onAccent: CORAL_PALETTE.onAccent,
+    accentSoft: CORAL_PALETTE.accentSoft,
+  };
   const native = isTauri();
   const account = useYouTubeAccount(native);
   const connected = account.phase === 'connected';
@@ -156,6 +193,75 @@ export default function App() {
     return Math.max(0, player.currentTime() - latency);
   }, [engine, player]);
 
+
+  // Handle setup completion
+  const handleSetupComplete = useCallback((state: SetupState) => {
+    localStorage.setItem('malice:setup-complete', 'true');
+    localStorage.setItem('malice:color-scheme', state.colorScheme);
+    if (state.customColor) {
+      localStorage.setItem('malice:custom-color', state.customColor);
+    }
+    
+    // Apply color scheme immediately
+    const root = document.documentElement;
+    if (state.colorScheme === 'custom' && state.customColor) {
+      root.style.setProperty('--accent', state.customColor);
+    } else {
+      root.style.setProperty('--accent', '#FF664D');
+      root.style.setProperty('--on-accent', '#20120E');
+      root.style.setProperty('--accent-soft', '#49302F');
+    }
+    
+    setSetupComplete(true);
+  }, []);
+
+  // Apply color scheme from setup
+  useEffect(() => {
+    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
+    const customColor = localStorage.getItem('malice:custom-color');
+    const root = document.documentElement;
+    
+    if (colorScheme === 'custom' && customColor) {
+      // Apply custom color to accent
+      root.style.setProperty('--accent', customColor);
+    } else {
+      // Default coral palette
+      root.style.setProperty('--accent', '#FF664D');
+      root.style.setProperty('--on-accent', '#20120E');
+      root.style.setProperty('--accent-soft', '#49302F');
+    }
+  }, [setupComplete]);
+
+  // Handle cover art color extraction when needed
+  useEffect(() => {
+    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
+    if (colorScheme !== 'coverArt' || !snapshot.track?.artUrl) return;
+    
+    const signal = new AbortController();
+    void extractArtworkPalette(snapshot.track.artUrl, signal.signal)
+      .then((palette) => {
+        if (!signal.signal.aborted) {
+          const root = document.documentElement;
+          root.style.setProperty('--accent', palette.accent);
+          root.style.setProperty('--on-accent', palette.onAccent);
+          root.style.setProperty('--accent-soft', palette.accentSoft);
+        }
+      })
+      .catch(() => {
+        // Fall back to default on error
+        const root = document.documentElement;
+        root.style.setProperty('--accent', '#FF664D');
+        root.style.setProperty('--on-accent', '#20120E');
+        root.style.setProperty('--accent-soft', '#49302F');
+      });
+    
+    return () => signal.abort();
+  }, [snapshot.track?.artUrl, setupComplete]);
+
+  // Handle setup completion with color scheme storage
+
+
+
   const playingRef = useRef(false);
   playingRef.current = snapshot.state === 'playing';
   const attachCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -169,6 +275,52 @@ export default function App() {
     visualizerRef.current = visualizer;
   }, [engine, palette.accent]);
   useEffect(() => () => { visualizerRef.current?.dispose(); visualizerRef.current = null; }, []);
+
+
+  // Comprehensive artwork-driven theming with dynamic contrast
+  useEffect(() => {
+    const root = document.documentElement;
+    
+    // Apply primary accent and variations
+    root.style.setProperty('--accent', artworkTheme.accent);
+    root.style.setProperty('--on-accent', artworkTheme.onAccent);
+    root.style.setProperty('--accent-soft', artworkTheme.accentSoft);
+    
+    // Apply color variations for different UI states
+    root.style.setProperty('--accent-dark', artworkTheme.accentDark);
+    root.style.setProperty('--accent-light', artworkTheme.accentLight);
+    
+    // Apply gradient colors for backgrounds
+    for (let i = 0; i < artworkTheme.gradient.length; i++) {
+      root.style.setProperty(`--gradient-${i + 1}`, artworkTheme.gradient[i]);
+    }
+    
+    // Calculate dynamic foreground colors based on accent luminance
+    const accentLuminance = calculateLuminance(artworkTheme.accent);
+    const isLightAccent = accentLuminance > 0.5;
+    
+    // Choose foreground colors for maximum contrast
+    if (isLightAccent) {
+      // Light background: use dark text
+      root.style.setProperty('--fg-primary', '#1a1a1a');
+      root.style.setProperty('--fg-secondary', '#333333');
+      root.style.setProperty('--fg-icon', '#1a1a1a');
+      root.style.setProperty('--fg-button', '#1a1a1a');
+      root.style.setProperty('--fg-muted', '#666666');
+    } else {
+      // Dark background: use light text
+      root.style.setProperty('--fg-primary', '#FFFFFF');
+      root.style.setProperty('--fg-secondary', '#E8E8ED');
+      root.style.setProperty('--fg-icon', '#FFFFFF');
+      root.style.setProperty('--fg-button', '#FFFFFF');
+      root.style.setProperty('--fg-muted', '#AAA5B0');
+    }
+    
+    // Update visualizer with new accent color
+    if (visualizerRef.current) {
+      visualizerRef.current.setAccent(artworkTheme.accent);
+    }
+  }, [artworkTheme]);
 
   useEffect(() => {
     visualizerRef.current?.setPlaying(snapshot.state === 'playing');
@@ -489,6 +641,15 @@ export default function App() {
     }
   })();
 
+  // Show setup wizard on first run
+  if (!setupComplete) {
+    return <Setup 
+      onComplete={handleSetupComplete}
+      account={account}
+      onConnect={() => void account.connect()}
+    />;
+  }
+
   // Liked Songs leads the sidebar playlists; the account list may also include it.
   const playlists = connected ? [LIKED_SONGS, ...library.sections.playlists.items.filter((item) => item.id !== 'LM')] : [];
 
@@ -528,7 +689,9 @@ export default function App() {
             videoView={videoView} onVideoView={setVideoView}
             onVideoReady={setVideoShown}
             onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
-            onJump={(index) => void player.playQueue(snapshot.queue, index)} />
+            onJump={(index) => void player.playQueue(snapshot.queue, index)}
+            playbackSpeed={playbackSpeed}
+            onPlaybackSpeed={changeSpeed} />
         }
         overlay={<>
           <ContextMenu request={menu} onClose={() => setMenu(null)} />

@@ -17,6 +17,9 @@ import { LyricsView } from './Lyrics';
 import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
 import { useArtworkGradient } from '../features/theme/useArtworkGradient';
+import { useArtworkTheme } from '../features/theme/useArtworkTheme';
+import './NowPlaying.css';
+import { SpeedControl } from '../features/playbackSpeed/SpeedControl';
 import type { MusicItem } from '../core/music/types';
 import { MusicVideo } from './MusicVideo';
 import type { VideoStatus } from '../features/player/useMusicVideo';
@@ -78,6 +81,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
+  playbackSpeed = 1.0, onPlaybackSpeed,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -105,12 +109,16 @@ export function NowPlaying({
   onVideoView?: (view: VideoView) => void;
   onVideoReady?: (url: string) => void;
   onVideoFailed?: (url: string) => void;
+  /** Playback speed (0.75x, 1.0x, 1.5x, 2.0x) */
+  playbackSpeed?: number;
+  onPlaybackSpeed?: (speed: number) => void;
 }) {
   const { track, state, positionSec, durationSec, shuffle, repeat, error, queue, index } = snapshot;
   const music = useMusic();
   const current = song ?? track;
   const lyrics = useLyrics(current);
   const gradient = useArtworkGradient(current?.artUrl ?? null);
+  const artworkTheme = useArtworkTheme(current?.artUrl ?? null);
   // Checked for every song: the video button is disabled ahead of time when there is none.
   const videoUnavailable = video?.available === false || video?.status === 'none';
   const albumLink: MusicItem | null = current?.albumId && current.album
@@ -280,7 +288,27 @@ export function NowPlaying({
     );
   }
 
-  const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
+
+  // Apply artwork theme colors to the Now Playing panel
+  useEffect(() => {
+    if (!panel.current) return;
+    
+    const element = panel.current;
+    
+    // Apply theme colors as CSS variables
+    element.style.setProperty('--np-accent', artworkTheme.accent);
+    element.style.setProperty('--np-on-accent', artworkTheme.onAccent);
+    element.style.setProperty('--np-accent-soft', artworkTheme.accentSoft);
+    
+    // Apply gradient colors
+    element.style.setProperty('--np-g1', artworkTheme.gradient[0] ?? '#3a3230');
+    element.style.setProperty('--np-g2', artworkTheme.gradient[1] ?? '#2a2423');
+    element.style.setProperty('--np-g3', artworkTheme.gradient[2] ?? '#4a3a36');
+    element.style.setProperty('--np-g4', artworkTheme.gradient[3] ?? '#211c1b');
+  }, [artworkTheme]);
+
+
+    const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
 
   return (
     <div ref={panel} className="now-playing" data-sheet={sheet} data-info={withLyrics || undefined}>
@@ -361,6 +389,12 @@ export function NowPlaying({
             style={progressStyle(volume)} aria-valuetext={`${Math.round(volume * 100)}%`}
             onChange={(event) => onVolume(Number(event.target.value))} />
           <Icon name="volume-high" />
+          {onPlaybackSpeed && (
+            <SpeedControl 
+              currentSpeed={playbackSpeed} 
+              onSpeedChange={onPlaybackSpeed}
+            />
+          )}
         </div>
         {error && <p className="playback-error" role="alert">{error.message}</p>}
         {onSheet && (

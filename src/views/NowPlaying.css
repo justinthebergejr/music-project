@@ -1,0 +1,197 @@
+/* Dynamic Now Playing theming from artwork colors
+   These CSS custom properties are set by the useArtworkTheme hook
+   and control the visual appearance of the entire Now Playing interface */
+
+.now-playing {
+  /* Artwork-derived colors */
+  --np-accent: var(--accent);
+  --np-on-accent: var(--on-accent);
+  --np-accent-soft: var(--accent-soft);
+  
+  /* Gradient colors from artwork (4 colors) */
+  --np-g1: #3a3230;
+  --np-g2: #2a2423;
+  --np-g3: #4a3a36;
+  --np-g4: #211c1b;
+}
+
+/* Background: Use artwork gradient with dark overlay for readability */
+.np-backdrop {
+  position: absolute;
+  inset: 0;
+  opacity: 0.15;
+  overflow: hidden;
+}
+
+.np-backdrop img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(60px) saturate(1.2);
+}
+
+.np-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* Gradient from artwork-derived colors with dark overlay */
+  background: linear-gradient(
+    180deg,
+    rgba(23, 19, 19, 0.3) 0%,
+    rgba(23, 19, 19, 0.8) 50%,
+    var(--window) 100%
+  );
+  pointer-events: none;
+}
+
+/* Progress bar: Use artwork accent color */
+.np-body .scrubber {
+  accent-color: var(--np-accent);
+}
+
+.np-body .scrubber::-webkit-slider-thumb {
+  background: var(--np-accent);
+}
+
+.np-body .scrubber::-moz-range-thumb {
+  background: var(--np-accent);
+  border-color: var(--np-accent);
+}
+
+/* Volume slider: Use artwork accent */
+.np-body .volume-slider {
+  accent-color: var(--np-accent);
+}
+
+.np-body .volume-slider::-webkit-slider-thumb {
+  background: var(--np-accent);
+}
+
+.np-body .volume-slider::-moz-range-thumb {
+  background: var(--np-accent);
+  border-color: var(--np-accent);
+}
+
+/* Playback controls: Primary button uses artwork colors */
+.np-body .playback-controls {
+  /* Play button background and color will be set via CSS variables */
+}
+
+/* Accent buttons use artwork colors */
+.now-playing .ghost-icon:hover:not(:disabled) {
+  color: var(--np-accent);
+}
+
+/* Theater view gradient background from artwork */
+.vt-song {
+  background: linear-gradient(
+    135deg,
+    var(--np-g1) 0%,
+    var(--np-g2) 25%,
+    var(--np-g3) 50%,
+    var(--np-g4) 100%
+  );
+}
+
+/* Song title styling with artwork context */
+.np-meta h2 {
+  color: #E8E8ED;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.np-meta p {
+  color: rgba(232, 232, 237, 0.8);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* Smooth transitions when artwork changes */
+.now-playing {
+  transition: --np-accent 300ms ease, --np-on-accent 300ms ease, --np-accent-soft 300ms ease;
+}
+
+/* Ensure text remains readable over artwork backdrop */
+.np-hero {
+  position: relative;
+  z-index: 1;
+}
+
+.np-top {
+  position: relative;
+  z-index: 10;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.3) 0%, transparent 100%);
+  padding: 8px;
+  border-radius: 10px 10px 0 0;
+}
+
+.np-body {
+  position: relative;
+  z-index: 10;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.4) 100%);
+}
+
+/* Player controls container with subtle artwork-derived tint */
+.playback-controls {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  padding: 12px 0;
+  position: relative;
+}
+
+/* Play button: Dynamically styled with artwork accent */
+.playback-controls .play-button {
+  background: var(--np-accent);
+  color: var(--np-on-accent);
+  transition: background 200ms ease, transform 150ms ease;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+.playback-controls .play-button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.playback-controls .play-button:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+/* Volume and control icons inherit artwork accent */
+.np-body .ghost-icon {
+  color: rgba(232, 232, 237, 0.7);
+  transition: color 200ms ease;
+}
+
+.np-body .ghost-icon:hover:not(:disabled) {
+  color: var(--np-accent);
+}
+
+/* Responsive adjustments */
+@media (max-width: 600px) {
+  .np-backdrop img {
+    filter: blur(40px) saturate(1.1);
+  }
+  
+  .playback-controls {
+    gap: 16px;
+  }
+}
+
+/* Ensure backdrop blur doesn't impact performance */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  .np-backdrop {
+    -webkit-backdrop-filter: saturate(0.8);
+  }
+}
+
+/* Fallback for browsers without backdrop-filter */
+@supports not (-webkit-backdrop-filter: blur(1px)) {
+  .np-backdrop::after {
+    background: linear-gradient(
+      180deg,
+      rgba(23, 19, 19, 0.5) 0%,
+      rgba(23, 19, 19, 0.9) 50%,
+      var(--window) 100%
+    );
+  }
+}

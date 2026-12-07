@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AccountPhase, AccountProfile } from '../../core/platform/account';
+import { ColorSettings } from '../../features/theme/ColorSettings';
 
 /** Account, playback source, and the developer Diagnostics disclosure. */
 export function SettingsPage({ phase, profile, busy, nativeAvailable, onConnect, onDisconnect, source, audio, diagnostics }: {
@@ -17,6 +18,10 @@ export function SettingsPage({ phase, profile, busy, nativeAvailable, onConnect,
           {nativeAvailable && phase === 'connected' && <button type="button" onClick={onDisconnect} disabled={busy}>Sign out</button>}
           {nativeAvailable && phase === 'disconnected' && <button type="button" className="button-accent" onClick={onConnect} disabled={busy}>Sign in</button>}
         </div>
+      </section>
+      <section className="settings-card" aria-labelledby="settings-appearance">
+        <h2 id="settings-appearance">Appearance</h2>
+        <ColorSettings />
       </section>
       <section className="settings-card settings-audio" aria-label="Audio">{audio}</section>
       <section className="settings-card" aria-labelledby="settings-source">

@@ -1,0 +1,154 @@
+.color-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.color-settings h3 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #AAA5B0;
+  margin: 0;
+}
+
+.color-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.color-option {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 200ms ease;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.color-option:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.color-option.selected {
+  border-color: #FF664D;
+  background: rgba(255, 102, 77, 0.08);
+}
+
+.color-option input[type="radio"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: #FF664D;
+}
+
+.option-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.option-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #E8E8ED;
+}
+
+.option-description {
+  font-size: 12px;
+  color: #AAA5B0;
+}
+
+.color-note {
+  font-size: 11px;
+  color: #6b6366;
+  font-style: italic;
+}
+
+.color-picker-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.color-picker {
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.color-picker:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.color-value {
+  font-size: 12px;
+  color: #AAA5B0;
+  font-family: 'Monaco', 'Courier New', monospace;
+  letter-spacing: 0.5px;
+}
+
+.color-preview {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.preview-swatch {
+  flex: 1;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gradient-preview {
+  background: linear-gradient(135deg, #2c5aa0, #d4694e, #9c3a2f, #2c3e50);
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gradient-preview .preview-gradient {
+  display: none;
+}
+
+/* Compact mode for settings panel */
+@media (max-width: 800px) {
+  .color-options {
+    gap: 10px;
+  }
+
+  .color-option {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .color-picker {
+    width: 36px;
+    height: 36px;
+  }
+
+  .option-title {
+    font-size: 12px;
+  }
+
+  .option-description {
+    font-size: 11px;
+  }
+}
