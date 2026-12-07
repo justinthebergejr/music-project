@@ -125,3 +125,19 @@ Lookups now prefer visionOS, and app clients carry no web token. Owner's macOS l
 fix: songs `via fast, playable after` 300–600 ms; music videos 1080p in ~0.5 s. The yt-dlp
 pipe (`stream::start_piped`) stays as the fallback. Videos at least 1000 px tall (cinematic
 1920×1038 crops) count as HD, so they no longer wait for yt-dlp.
+
+## Round 4: playback and polish
+
+| Feedback | Change |
+| --- | --- |
+| Lyrics lag or jump back after a seek | The player reports the seek target at once and ignores the element's stale `timeupdate`s until `seeked`, then re-anchors the smoothed clock. |
+| Songs play past their length | A 1 s watchdog ends the track once the position passes the known duration by 2 s, or stalls within 2 s of the end for 3 s (WebKit sometimes never fires `ended` on growing files). |
+| Queued songs fail to load | Prefetch no longer falls back to a full yt-dlp download; it only warms a stream. A song that still won't load is skipped with "Song unavailable, skipping" (at most 5 in a row). |
+| "…" menu placement | Sits next to Like (side panel, lyrics header, theater) and leads with Add to playlist. |
+| Artist banner under the cover theme | The picture itself is masked out instead of fading into solid colors. |
+| UI scales | Nav and player widths follow the viewport with `clamp()`, so 110–125% keep a usable middle; tighter page padding below 1000 px. |
+| macOS traffic lights | `trafficLightPosition` (13, 36) centers them in the rail; the logo clears them at any UI scale. |
+| Theater borders | The blurred scrim fills the gutters too, so there's no band of solid color around the stage. |
+| Blue/purple accents on covers without blue | The vivid accent only comes from a color with real chroma (≥ 18) that covers ≥ 4% of the cover and isn't near black/white; chroma is lifted in proportion instead of forced to 52. Grey covers stay silver. |
+
+Checks: `tsc`, `eslint` clean; vitest 128 passed; cargo test 103 passed / 10 ignored.

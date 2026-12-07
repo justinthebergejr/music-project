@@ -91,8 +91,14 @@ export class PlayerController {
    */
   currentTime = (): number => {
     if (!this.sourceReady || !Number.isFinite(this.element.currentTime)) return this.position;
-    const media = this.element.currentTime;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Mid-seek, WebKit can still report the old position (or a keyframe before the target)
+    // until 'seeked': show where the listener asked to go, not a jump backwards.
+    if (this.seekTarget !== null) {
+      this.clock = { media: this.seekTarget, at: now, shown: this.seekTarget };
+      return this.seekTarget;
+    }
+    const media = this.element.currentTime;
     const clock = this.clock;
     if (this.element.paused || this.element.seeking || this.state !== 'playing') {
       this.clock = { media, at: now, shown: media };
@@ -112,6 +118,11 @@ export class PlayerController {
   };
 
   private clock = { media: 0, at: 0, shown: 0 };
+  /** Where a seek is heading, until the element reports it done. */
+  private seekTarget: number | null = null;
+  private endTimer: number | null = null;
+  /** End-of-song watchdog: the last position and when it last moved. */
+  private lastMove = { position: -1, at: 0 };
 
   /** Playback speed for every track (0.5–2×), pitch kept. A new source keeps it too. */
   setPlaybackRate = (rate: number): void => {
@@ -323,9 +334,12 @@ export class PlayerController {
     const elementDuration = Number.isFinite(this.element.duration) ? this.element.duration : 0;
     const maximum = this.duration > 0 ? this.duration : elementDuration;
     const target = maximum > 0 ? Math.min(Math.max(0, sec), maximum) : Math.max(0, sec);
-    // Position is intentionally not emitted here: the element's `seeked`/`timeupdate`
-    // event is the evidence that the seek actually happened.
+    this.seekTarget = target;
+    this.clock = { media: target, at: typeof performance !== 'undefined' ? performance.now() : Date.now(), shown: target };
+    // The scrubber and lyrics move at once; 'seeked' confirms (or corrects) the position.
+    this.position = target;
     this.element.currentTime = target;
+    this.emit();
   }
 
   setVolume(value: number): void {
@@ -377,6 +391,8 @@ export class PlayerController {
   }
 
   private bindElement(): void {
+    // A stalled element sends no 'timeupdate', so the end watchdog also ticks on its own.
+    if (typeof window !== 'undefined') this.endTimer = window.setInterval(() => { if (!this.disposed) this.watchEnd(); }, 1000);
     this.element.addEventListener('play', this.onPlay);
     this.element.addEventListener('pause', this.onPause);
     this.element.addEventListener('timeupdate', this.onTimeUpdate);
@@ -388,6 +404,7 @@ export class PlayerController {
   }
 
   private unbindElement(): void {
+    if (this.endTimer !== null) { window.clearInterval(this.endTimer); this.endTimer = null; }
     this.element.removeEventListener('play', this.onPlay);
     this.element.removeEventListener('pause', this.onPause);
     this.element.removeEventListener('timeupdate', this.onTimeUpdate);
@@ -419,16 +436,41 @@ export class PlayerController {
 
   private readonly onTimeUpdate = (): void => {
     if (this.disposed || !this.sourceReady) return;
+    if (this.seekTarget !== null && !this.element.seeking) this.seekTarget = null;
+    if (this.seekTarget !== null) return;
     this.position = this.element.currentTime;
     if (this.duration === 0) this.refreshDuration();
     this.emit();
+    this.watchEnd();
   };
 
   private readonly onSeeked = (): void => {
     if (this.disposed) return;
+    this.seekTarget = null;
     this.position = this.element.currentTime;
+    this.clock = { media: this.position, at: typeof performance !== 'undefined' ? performance.now() : Date.now(), shown: this.position };
     this.emit();
   };
+
+  /**
+   * 'ended' does not always fire: WebKit has kept "playing" past the end of a progressive
+   * stream, so the queue never advanced. A song with a known length that runs 2 s past it,
+   * or sits stalled within 2 s of its end for 3 s, is finished. Songs without metadata
+   * (the music-video audio swap) rely on 'ended' alone.
+   */
+  private watchEnd(): void {
+    const known = this.current?.durationSec ?? 0;
+    if (this.state !== 'playing' || known <= 0) return;
+    const position = this.element.currentTime;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (position !== this.lastMove.position) this.lastMove = { position, at: now };
+    const past = position >= known + 2;
+    const stalledAtEnd = position >= known - 2 && now - this.lastMove.at > 3000;
+    if (past || stalledAtEnd) {
+      console.info(`[player] ended by watchdog at ${position.toFixed(1)}s of ${known}s`);
+      this.onEnded();
+    }
+  }
 
   private readonly onLoadedMetadata = (): void => {
     if (this.disposed) return;
@@ -514,6 +556,8 @@ export class PlayerController {
 
   private attachSource(src: string, objectUrl: string | null): void {
     const previousObjectUrl = this.objectUrl;
+    this.seekTarget = null;
+    this.lastMove = { position: -1, at: 0 };
     this.element.src = src;
     this.element.load();
     // load() resets the rate to the default; keep the listener's speed.

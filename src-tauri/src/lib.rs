@@ -594,7 +594,11 @@ async fn resolve_track(
 /// Play-by-id for browse/queue playback: a finished cache file, else a progressive
 /// stream that starts after its first chunk, else the full yt-dlp download.
 #[tauri::command]
-async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_id: String) -> Result<StreamResponse, String> {
+async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_id: String, prefetch: Option<bool>)
+    -> Result<StreamResponse, String> {
+    // A prefetch never falls back to a full download: that ties up the song's job lock for
+    // minutes, and the listener may never reach the song anyway.
+    let prefetch = prefetch.unwrap_or(false);
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
     let streams = state.streams.clone();
@@ -673,6 +677,10 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
                         return done(media.url_for(&id), &growing.path, "pipe");
                     }
                     Err(piped_error) => eprintln!("[stream] {video_id} yt-dlp pipe failed: {piped_error}"),
+                }
+                if prefetch {
+                    eprintln!("[stream] {video_id} prefetch gave up: {error}");
+                    return Err("Stream unavailable".into());
                 }
                 eprintln!("[stream] {video_id} falling back to full download: {error}");
                 let url = format!("https://www.youtube.com/watch?v={video_id}");

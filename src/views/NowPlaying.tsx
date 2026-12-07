@@ -80,7 +80,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
-  liked = null, onLike, playbackRate = 1, onPlaybackRate,
+  liked = null, onLike, onAddToPlaylist, playbackRate = 1, onPlaybackRate,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -108,6 +108,8 @@ export function NowPlaying({
   onVideoView?: (view: VideoView) => void;
   onVideoReady?: (url: string) => void;
   onVideoFailed?: (url: string) => void;
+  /** Opens the add-to-playlist dialog for the current song. */
+  onAddToPlaylist?: () => void;
   /** The account's rating of the song; null when unknown or signed out. */
   liked?: boolean | null;
   onLike?: (liked: boolean) => void;
@@ -304,8 +306,12 @@ export function NowPlaying({
   ) : null;
   const options = (className?: string) => (
     <PlayerOptions rate={playbackRate} onRate={onPlaybackRate} trackId={current?.id ?? null}
-      lyricsTiming={synced && !lyricsBlocked} className={className} />
+      lyricsTiming={synced && !lyricsBlocked} className={className} onAddToPlaylist={onAddToPlaylist} />
   );
+  // Like and the "…" menu sit together beside the title, as in Apple Music.
+  const actions = (likeButton || loaded) ? (
+    <span className="np-actions">{likeButton}{loaded && options()}</span>
+  ) : null;
 
   const queueRow = (item: (typeof queue)[number], position: number) => (
     <li key={`${position}:${item.id}`}>
@@ -368,7 +374,7 @@ export function NowPlaying({
               : track?.title ?? 'No track'}</span>
             <span className="row-subtitle">{track ? <ArtistNames text={artistOnly(track.artist)} links={track.artists} /> : ''}</span>
           </span>
-          {likeButton}
+          {actions}
         </div>
       )}
       <div ref={hero} className="np-hero" data-video={videoUrl ? true : undefined}
@@ -397,7 +403,7 @@ export function NowPlaying({
               : track?.title ?? 'No track'}</h2>
             <p>{track ? <ArtistNames text={artistOnly(track.artist)} links={track.artists} /> : '—'}</p>
           </div>
-          {likeButton}
+          {actions}
         </div>
         <label className="sr-only" htmlFor="player-seek">Playback position</label>
         <input id="player-seek" className="scrubber" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}
@@ -431,7 +437,6 @@ export function NowPlaying({
               onClick={() => toggleUnder('queue')}><Icon name="queue" /></button>
             <button type="button" aria-label="About this song" title="About" aria-pressed={aboutShown} disabled={!loaded}
               onClick={() => toggleUnder('about')}><Icon name="info" /></button>
-            {loaded && options()}
           </div>
         )}
       </div>
@@ -762,7 +767,7 @@ function VideoTheater({
                 : title}</h2>
               {artist && <p><ArtistNames text={artist} links={artists} /></p>}
             </div>
-            {like}
+            <span className="np-actions">{like}{options}</span>
             </div>
             <div className="vt-transport">{transport}</div>
             <div className="vt-right">
@@ -794,7 +799,6 @@ function VideoTheater({
                   onClick={() => onSwitchMode(mode === 'fullscreen' ? 'theater' : 'fullscreen')}>
                   <Icon name={mode === 'fullscreen' ? 'fullscreen-exit' : 'fullscreen'} />
                 </button>
-                {options}
               </div>
             </div>
           </div>

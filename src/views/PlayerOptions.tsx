@@ -5,16 +5,18 @@ import { Icon } from './Icon';
 import { LyricsOffset } from './LyricsOffset';
 
 /**
- * The player's "…" menu: playback speed and this song's lyrics timing. Opens above its
+ * The player's "…" menu: add to playlist, playback speed and this song's lyrics timing. Opens above its
  * button; Escape, the button or a click elsewhere closes it.
  */
-export function PlayerOptions({ rate, onRate, trackId, lyricsTiming, className }: {
+export function PlayerOptions({ rate, onRate, trackId, lyricsTiming, className, onAddToPlaylist }: {
   rate: number;
   onRate?: (rate: number) => void;
   trackId: string | null;
   /** The song has synced lyrics, so its timing can be nudged. */
   lyricsTiming: boolean;
   className?: string;
+  /** Present when signed in and the song is from YouTube Music. */
+  onAddToPlaylist?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -62,6 +64,11 @@ export function PlayerOptions({ rate, onRate, trackId, lyricsTiming, className }
       </button>
       {open && createPortal(
         <div ref={popover} className="player-options" role="dialog" aria-label="Playback options" style={place}>
+          {onAddToPlaylist && (
+            <button type="button" className="option-action" onClick={() => { setOpen(false); onAddToPlaylist(); }}>
+              <Icon name="playlist-add" /><span>Add to playlist</span>
+            </button>
+          )}
           {onRate && (
             <div className="option-row">
               <span>Speed</span>

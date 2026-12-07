@@ -326,6 +326,40 @@ describe('PlayerController', () => {
     expect(audio().playCalls).toBe(2);
   });
 
+  it('advances when the element plays past the song without firing ended', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const first = makeTrack('yt:a', 100);
+    const second = makeTrack('yt:b');
+    await controller.playTrack(first, [first, second]);
+    audio().currentTime = 102.5;
+    audio().dispatchEvent(new Event('timeupdate'));
+    await vi.waitFor(() => expect(controller.getSnapshot().track?.id).toBe('yt:b'));
+  });
+
+  it('shows the seek target at once and keeps it until the element confirms', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    await controller.playTrack(makeTrack('yt:a', 200), [makeTrack('yt:a', 200)]);
+    audio().currentTime = 10;
+    audio().dispatchEvent(new Event('timeupdate'));
+    controller.seek(80);
+    expect(controller.getSnapshot().positionSec).toBe(80);
+    // WebKit can still report a stale position mid-seek; the clock does not jump back.
+    (audio() as unknown as { seeking: boolean }).seeking = true;
+    audio().currentTime = 9;
+    audio().dispatchEvent(new Event('timeupdate'));
+    expect(controller.currentTime()).toBe(80);
+    (audio() as unknown as { seeking: boolean }).seeking = false;
+    audio().currentTime = 80.02;
+    audio().dispatchEvent(new Event('seeked'));
+    expect(controller.getSnapshot().positionSec).toBeCloseTo(80.02);
+  });
+
   it('advances when the browser reports pause just before ended', async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({

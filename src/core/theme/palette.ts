@@ -60,16 +60,17 @@ export function vividPaletteFromPixels(pixels: ArrayLike<number>): ArtworkPalett
     if (pixels[i + 3] >= 128) colors.push(argbFromRgb(pixels[i], pixels[i + 1], pixels[i + 2]));
   }
   if (!colors.length) return SILVER_PALETTE;
-  const fallback = argbFromHex(SILVER_PALETTE.accent);
-  const [source] = Score.score(QuantizerCelebi.quantize(colors, 128), { desired: 1, fallbackColorARGB: fallback });
-  if (source === fallback) return SILVER_PALETTE;
-  const hct = Hct.fromInt(source);
-  if (hct.chroma < 8) return SILVER_PALETTE;
+  const quantized = QuantizerCelebi.quantize(colors, 128);
+  const hct = vividSource(quantized, colors.length);
+  if (!hct) return SILVER_PALETTE;
   // Material's dark primary sits around tone 80: a pastel that read as near-white. Keep the
-  // cover's hue and most of its chroma at a mid tone instead, so a red cover gives a red.
+  // cover's hue at a mid tone instead, so a red cover gives a red. Chroma is lifted only in
+  // proportion to what the cover has: inflating a muddy grey's chroma is what turned
+  // shadows with a faint cool cast into a blue or purple accent.
   const scheme = new SchemeFidelity(hct, true, 0);
   const tone = Math.min(72, Math.max(60, hct.tone));
-  const accent = hexFromArgb(Hct.from(hct.hue, Math.max(hct.chroma, 52), tone).toInt());
+  const chroma = Math.min(Math.max(hct.chroma, Math.min(52, hct.chroma * 1.6)), 90);
+  const accent = hexFromArgb(Hct.from(hct.hue, chroma, tone).toInt());
   const dark = hexFromArgb(Hct.from(hct.hue, 16, 10).toInt());
   return {
     accent,
@@ -89,4 +90,29 @@ function contrastOf(a: string, b: string): number {
   };
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Below this chroma a cover reads as grey, and its hue is mostly compression noise. */
+const VIVID_MIN_CHROMA = 18;
+/** A color must cover this share of the cover's pixels to set the accent. */
+const VIVID_MIN_SHARE = 0.04;
+
+/**
+ * The color to build the vivid accent from, or null for a cover that should stay silver.
+ * Score favours chroma, so a speck of blue or a cool cast in the shadows could win on a
+ * mostly grey or brown cover. Only colors that are both colorful enough and cover a real
+ * share of the image, and are not near-black or near-white, count.
+ */
+function vividSource(quantized: Map<number, number>, total: number): Hct | null {
+  const fallback = argbFromHex(SILVER_PALETTE.accent);
+  const ranked = Score.score(quantized, { desired: 4, fallbackColorARGB: fallback });
+  for (const argb of ranked) {
+    if (argb === fallback) continue;
+    const hct = Hct.fromInt(argb);
+    const share = (quantized.get(argb) ?? 0) / total;
+    if (hct.chroma >= VIVID_MIN_CHROMA && hct.tone >= 18 && hct.tone <= 92 && share >= VIVID_MIN_SHARE) {
+      return hct;
+    }
+  }
+  return null;
 }

@@ -37,6 +37,8 @@ export async function setUiScale(scale: number): Promise<void> {
   if (isTauri()) {
     const { getCurrentWebview } = await import('@tauri-apps/api/webview');
     await getCurrentWebview().setZoom(scale);
+    // Native traffic lights don't zoom with the page; CSS uses this to keep clear of them.
+    document.documentElement.style.setProperty('--ui-scale', String(scale));
   } else {
     (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = scale === 1 ? '' : String(scale);
   }

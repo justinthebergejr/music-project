@@ -247,6 +247,22 @@ export default function App() {
   const probeKey = snapshot.state === 'playing' ? (snapshot.track?.id ?? null) : null;
   const { peak } = useAnalyserProbe(engine, probeKey, onAnalyserResult);
 
+  // A song YouTube will not play (removed, region-locked, Premium-only) skips to the next
+  // one instead of stopping the queue. Five failures in a row stop it: likely no network.
+  const skips = useRef(0);
+  const failedId = snapshot.state === 'error' ? snapshot.track?.id ?? null : null;
+  const hasNext = snapshot.index < snapshot.queue.length - 1 || snapshot.repeat === 'all';
+  useEffect(() => {
+    if (snapshot.state === 'playing') skips.current = 0;
+  }, [snapshot.state]);
+  useEffect(() => {
+    if (!failedId || !hasNext || skips.current >= 5) return;
+    skips.current += 1;
+    setNotice('Song unavailable, skipping');
+    const timer = window.setTimeout(() => void player.next(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [failedId, hasNext, player]);
+
   // Once a song is playing, start fetching the next one so skipping (or the song ending)
   // does not wait on a lookup. Shuffle picks at random, so there is nothing to prefetch.
   const nextTrack = !snapshot.shuffle && snapshot.repeat !== 'one' ? snapshot.queue[snapshot.index + 1] ?? null : null;
@@ -639,6 +655,13 @@ export default function App() {
       onJump={(index) => void player.playQueue(snapshot.queue, index)}
       liked={connected ? rating === 'like' : null}
       onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined}
+      onAddToPlaylist={connected && song?.source === 'youtube' ? () => {
+        const videoId = song.id.replace(/^yt:/u, '');
+        setDialog({ kind: 'add', songs: [videoId], item: {
+          id: videoId, kind: 'song', title: song.title, artist: song.artist ?? '', album: song.album ?? null,
+          durationSec: song.durationSec, artUrl: song.artUrl, available: true,
+        } });
+      } : undefined}
       playbackRate={settings.playbackRate} onPlaybackRate={(playbackRate) => changeSettings({ playbackRate })} />
   );
 

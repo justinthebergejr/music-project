@@ -697,3 +697,12 @@ fully (youtubei.js in Node, curl ranges: 206/206).
 visionOS is tried first (plain URLs, no JS challenge). Every song no longer pays for a mint.
 
 **Regression test:** none automated (needs BotGuard in a webview); the 403 log names client and `pot`.
+
+## 37. Grey covers got a vivid blue accent
+
+The Cover Art Inspired accent forced chroma to at least 52. Material's Score ranks by hue
+share and chroma, so on a mostly grey or brown cover the winner could be the faint cool
+cast in JPEG shadows; inflating it produced a saturated blue or purple. The source color now
+has to have chroma ≥ 18, cover ≥ 4% of the pixels and sit between tone 18 and 92, and its
+chroma is lifted by at most 1.6× (capped at 52) rather than forced. Tests cover a grey cover
+with blue-cast shadows and a blue speck (stays silver) and a muted brown cover (stays brown).

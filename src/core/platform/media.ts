@@ -106,15 +106,17 @@ export async function resolveTrackSource(track: Track): Promise<string> {
  */
 export function prefetchTrackSource(track: Track | null | undefined): void {
   if (!track || track.source !== 'youtube' || resolvedSources.has(track.id) || pending.has(track.id)) return;
-  resolveTrackSource(track).catch(() => undefined);
+  // Not registered in `pending`: playing the song later must be free to use the full
+  // download fallback, which a prefetch never does.
+  resolveFresh(track, true).catch(() => undefined);
 }
 
-async function resolveFresh(track: Track): Promise<string> {
+async function resolveFresh(track: Track, prefetch = false): Promise<string> {
   if (track.source === 'youtube') {
     const videoId = videoIdFromTrackId(track.id);
     // Cache hit, else progressive stream (plays after the first chunk), else Rust falls
     // back to the full yt-dlp download by itself.
-    const result = await invoke<StreamTrackResponse>('stream_track', { videoId });
+    const result = await invoke<StreamTrackResponse>('stream_track', { videoId, prefetch });
     console.info(`[player] ${result.via} ready in ${result.resolveMs}ms`);
     resolvedSources.set(track.id, { url: result.url, path: result.path ?? null });
     return result.url;
