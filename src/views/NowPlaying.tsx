@@ -15,7 +15,7 @@ import { Artwork, ArtistNames, albumItem, artistOnly } from './media';
 import { PlayerOptions } from './PlayerOptions';
 import { useLyricsOffset } from '../features/settings/useSettings';
 import { useMusic } from './MusicContext';
-import { LyricsView, SPRING } from './Lyrics';
+import { LyricsView } from './Lyrics';
 import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
 import { useArtworkGradient } from '../features/theme/useArtworkGradient';
@@ -28,6 +28,10 @@ import {
 } from './videoMorph';
 
 export type PlayerSheet = 'none' | 'queue' | 'lyrics' | 'about';
+
+/** The context card's open/close: long and soft, settling without overshoot. */
+const FOLD_MS = 560;
+const FOLD_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
 const TABS: { value: Exclude<PlayerSheet, 'none'>; label: string; icon: 'queue' | 'lyrics' | 'info' }[] = [
   { value: 'queue', label: 'Queue', icon: 'queue' },
@@ -191,43 +195,59 @@ export function NowPlaying({
   // With a tab open the player card folds to a small header so the context card gets the
   // room. A playing music video keeps its picture, so the card stays full size then.
   const compactPlayer = sheet !== 'none' && videoUrl === null;
-  // Folding and unfolding morphs the player card: the cover flies between the big picture
-  // and the header thumbnail, and the controls slide to their new place.
-  const morph = useRef<{ art: DOMRect; body: DOMRect } | null>(null);
+  const sheetOpen = sheet !== 'none';
+  // The open view stays mounted while the card folds, so it fades out instead of vanishing.
+  const shownSheet = usePresence<Exclude<PlayerSheet, 'none'>>(sheetOpen ? sheet as Exclude<PlayerSheet, 'none'> : null, FOLD_MS);
+  // Opening and closing the context card is one movement: the player card's height glides
+  // to its new size while the context card fills the rest, the cover flies between the big
+  // picture and the header thumbnail, and the controls slide with it. One easing with no
+  // overshoot for all of it, so nothing arrives early or bounces.
+  const morph = useRef<{ art: DOMRect | null; body: DOMRect; player: number; compact: boolean } | null>(null);
   const captureMorph = () => {
     const root = panel.current;
     const art = compactPlayer ? root?.querySelector('.np-head .art') : hero.current;
     const body = root?.querySelector('.np-body');
-    morph.current = art && body ? { art: art.getBoundingClientRect(), body: body.getBoundingClientRect() } : null;
+    const player = root?.querySelector('.np-player');
+    morph.current = body && player ? {
+      art: art?.getBoundingClientRect() ?? null, body: body.getBoundingClientRect(),
+      player: player.getBoundingClientRect().height, compact: compactPlayer,
+    } : null;
   };
   useLayoutEffect(() => {
     const from = morph.current;
     morph.current = null;
     const root = panel.current;
     if (!from || !root || reducedMotion()) return;
-    const art = compactPlayer ? root.querySelector<HTMLElement>('.np-head .art') : hero.current;
+    const player = root.querySelector<HTMLElement>('.np-player');
+    const context = root.querySelector<HTMLElement>('.np-context');
     const body = root.querySelector<HTMLElement>('.np-body');
-    if (!art || !body || typeof art.animate !== 'function') return;
-    const to = art.getBoundingClientRect();
-    if (to.width > 0) {
+    if (!player || !context || !body || typeof player.animate !== 'function') return;
+    const timing = { duration: FOLD_MS, easing: FOLD_EASING };
+    const playerTo = player.getBoundingClientRect().height;
+    root.dataset.folding = '';
+    const glide = player.animate([{ flex: `0 0 ${from.player}px` }, { flex: `0 0 ${playerTo}px` }], timing);
+    context.animate([{ flex: '1 1 0' }, { flex: '1 1 0' }], timing);
+    const done = () => { delete root.dataset.folding; };
+    glide.addEventListener('finish', done);
+    glide.addEventListener('cancel', done);
+    const bodyTo = body.getBoundingClientRect();
+    if (from.body.top !== bodyTo.top) body.animate([{ translate: `0 ${from.body.top - bodyTo.top}px` }, { translate: '0 0' }], timing);
+    if (from.compact === compactPlayer) return;
+    const art = compactPlayer ? root.querySelector<HTMLElement>('.np-head .art') : hero.current;
+    const to = art?.getBoundingClientRect();
+    if (art && to && from.art && to.width > 0) {
       art.animate([
         { transformOrigin: 'top left', transform: `translate(${from.art.left - to.left}px, ${from.art.top - to.top}px) scale(${from.art.width / to.width})` },
         { transformOrigin: 'top left', transform: 'none' },
-      ], { duration: 640, easing: SPRING });
+      ], timing);
     }
-    const bodyTo = body.getBoundingClientRect();
-    body.animate([{ translate: `0 ${from.body.top - bodyTo.top}px` }, { translate: '0 0' }], { duration: 640, easing: SPRING });
-    const incoming = root.querySelector<HTMLElement>(compactPlayer ? '.np-context-body' : '.np-meta');
-    incoming?.animate([{ opacity: 0, translate: '0 18px' }, { opacity: 1, translate: '0 0' }],
-      { duration: 520, delay: 90, easing: SPRING, fill: 'backwards' });
-    const text = root.querySelector<HTMLElement>('.np-head .title-stack');
-    if (compactPlayer) text?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 160, fill: 'backwards' });
-  }, [compactPlayer]);
+    const incoming = root.querySelector<HTMLElement>(compactPlayer ? '.np-head .title-stack' : '.np-meta');
+    incoming?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FOLD_MS * 0.6, delay: FOLD_MS * 0.25, easing: 'ease', fill: 'backwards' });
+  }, [compactPlayer, sheetOpen]);
   /** A tab opens its view; the open tab (or the chevron) folds the context card away. */
   const openTab = (next: PlayerSheet) => {
     const target = next === sheet ? 'none' : next;
-    const willCompact = target !== 'none' && videoUrl === null;
-    if (willCompact !== compactPlayer) captureMorph();
+    if ((target !== 'none') !== sheetOpen) captureMorph();
     onSheet?.(target);
   };
 
@@ -426,9 +446,11 @@ export function NowPlaying({
                 onClick={() => openTab('none')}><Icon name="chevron-down" /></button>
             )}
           </div>
-          {sheet !== 'none' && (
-            <div id="np-context-body" className="np-context-body" role="tabpanel" data-view={sheet}>
-              {sheet === 'queue' && (
+          {shownSheet.value && (
+            <div id="np-context-body" className="np-context-body" role="tabpanel" data-view={shownSheet.value}
+              data-leaving={shownSheet.leaving || undefined}>
+              <div key={shownSheet.value} className="np-view">
+              {shownSheet.value === 'queue' && (
                 <div className="np-queue">
                   {queue.length === 0 ? <p className="view-status">Queue empty</p> : (
                     <>
@@ -454,16 +476,17 @@ export function NowPlaying({
                   )}
                 </div>
               )}
-              {sheet === 'lyrics' && (
+              {shownSheet.value === 'lyrics' && (
                 <div className="np-lyrics">
                   <LyricsView state={lyrics} currentTime={lyricTime} onSeek={lyricSeek} variant="panel" />
                 </div>
               )}
-              {sheet === 'about' && (
+              {shownSheet.value === 'about' && (
                 <div className="np-about">
                   <SongAbout song={current} lyrics={lyrics} />
                 </div>
               )}
+              </div>
             </div>
           )}
         </section>
