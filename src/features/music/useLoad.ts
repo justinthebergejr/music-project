@@ -34,7 +34,11 @@ export function useLoad<T>(key: string | null, load: () => Promise<T>) {
     error: current ? state.error : null,
     busy: key !== null && (!current || state.busy),
     retry: () => run(key),
-    /** Replace the loaded value, only if the user is still on the same key. */
-    setData: (data: T) => setState((s) => (s.key === key ? { ...s, data } : s)),
+    /** Replace the loaded value (or update it from the latest), only if the user is still on the same key. */
+    setData: (data: T | ((current: T) => T)) => setState((s) => {
+      if (s.key !== key) return s;
+      if (typeof data !== 'function') return { ...s, data };
+      return s.data === null ? s : { ...s, data: (data as (current: T) => T)(s.data) };
+    }),
   };
 }

@@ -1,6 +1,6 @@
 # Current handoff
 
-**Updated:** 2026-12-06 · **For:** whoever picks this project up next (human or LLM).
+**Updated:** 2026-12-07 · **For:** whoever picks this project up next (human or LLM).
 Read this first, then `AGENTS.md`, `docs/contributing.md`, `docs/design-system.md` and
 `docs/ui-direction.md` before touching UI.
 
@@ -14,19 +14,25 @@ music player for **YouTube Music**. Windows and macOS are equal-priority targets
 
 | Branch | Contents | State |
 |---|---|---|
-| `main` | Accepted history up to the Library UI phase | — |
-| `phase/ui-playback-overall` @ `ca4a991` | Phase 1: sign-in, library, fast playback, concept UI, theater/fullscreen video | Pushed by owner |
-| `phase/2-video-polish` | Phase 2 (one commit on top of `ca4a991`) | Committed locally, **not pushed** |
-| `phase/3-lyrics-and-info` | Phase 3 (one commit on top of Phase 2) | Committed locally, **not pushed**; current checkout |
+| `main` @ `425230a` | Phases 1–3, plus the first Phase 4 attempt (PR #11) | Pushed |
+| `phase/4-settings-library` | Phase 4 rebuilt on top of `main` (see `docs/phase-4.md`) | Committed locally on the owner's Mac, **not pushed** |
 
-Nothing has been merged into `main` for phases 1–3. Do not auto-merge (see
-`contributing.md`). The owner pushes and opens PRs himself; the agent has no GitHub push
-access.
+Do not auto-merge (see `contributing.md`). The owner pushes and opens PRs himself; the
+agent has no GitHub push access.
 
-Last checks run (Linux CI-like container, not native): **112 frontend tests pass**,
-`tsc --noEmit` and `eslint --max-warnings=0` clean, **Rust: 87 passed / 9 ignored**. The
-owner builds and tests on Windows with `malice.bat`. macOS has **not** been hands-on tested
-for phases 1–3. Visual design is still **in progress**: passing tests ≠ design done.
+Last checks run (Linux container, not native): **123 frontend tests pass**, `tsc --noEmit`
+and `eslint --max-warnings=0` clean, **Rust: 97 passed / 9 ignored**. No live YouTube Music
+write was exercised and no native build has been run for Phase 4. The owner builds on
+Windows with `malice.bat` and on macOS with `malice-mac.command` (kept outside the repo).
+Visual design is still **in progress**: passing tests ≠ design done.
+
+### Phase 4 — setup, settings, account actions, compact layout
+Full detail, checks and the hands-on checklist: `docs/phase-4.md`. In short: first-run
+setup and color schemes (Default / Custom / Cover Art Inspired, opt-in only), Settings
+(appearance, motion, speed, cache, lyric source order, Musixmatch token in the OS credential
+store), per-song lyric timing, likes, follows, playlist create/edit/delete/add/remove/save
+(`music_actions.rs`), playback speed with pitch kept (video follows), volume with lyrics,
+and a compact layout when the window is taller than wide.
 
 ### Phase 2 — video polish (`phase/2-video-polish`)
 Also carries the fixes from the owner's issue list that came before it.
@@ -95,35 +101,14 @@ Also carries the fixes from the owner's issue list that came before it.
 
 ---
 
-## 2. Next phases, in order
+## 2. Next, in order
 
-### Phase 4 — setup, settings, layout (start on a new branch `phase/4-setup-settings`)
-1. **First-run setup screen**: color scheme (Malice Default / Custom Color / Cover Art
-   Inspired — white when nothing plays), YouTube Music sign-in, anything else useful.
-   Note `AGENTS.md`: artwork must not *automatically* replace app colors — Cover Art
-   Inspired must be an explicit user choice. Material extraction lives in `core/theme/`.
-2. **Full Settings page**: lyrics provider order/toggles, Musixmatch user token and/or a
-   Spotify sign-in (unlocks Spicy Lyrics + Spotify Canvas), **per-track lyrics offset**
-   (music videos have longer intros — Liner/Zuno both offer this), playback, cache size,
-   appearance, reduce-motion.
-3. **Mobile layout** when the window is taller than wide.
-4. **Artist logos** like Apple Music, using the method in
-   https://github.com/justinthebergejr/refractify (owner's own project).
-5. **Spotify Canvas** (reference: https://github.com/qbnu/yt-dlp-SpotifyCanvas) in the
-   panel and theater song view.
-6. **Follow / unfollow artist** (replace the "View" pill): InnerTube
-   `subscription/subscribe` / `unsubscribe` with `channelIds`, signed-in only; read the
-   current state from the artist header's subscribe button.
-
-### Smaller open items
-- Owner to confirm mix covers now look right.
-- Windows taskbar icon looks like a large "m": lighter tile, or orange tile with dark m?
-  (unanswered).
-- YouTube Music's own lyrics as a last fallback (official text for the exact video, no
-  timing) and its timed lyrics via the Android Music client — not built.
-- Lyrics translation/romanization (Zuno and Liner both have it) — not built.
-
----
+1. Owner runs the Phase 4 checklist in `docs/phase-4.md` on Windows and macOS, then
+   pushes `phase/4-settings-library` and opens the PR.
+2. Decide the gaps that need an owner call (`docs/phase-4.md` → Known gaps): artist logos
+   (Apple token), Spotify Canvas / Spicy Lyrics (Spotify token), playlist cover upload.
+3. YouTube Music's own lyrics as a last fallback, and lyrics translation/romanization.
+4. Windows taskbar icon question (lighter tile, or orange tile with dark m?) is still open.
 
 ## 3. How to work on this repo
 

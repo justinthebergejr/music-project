@@ -33,6 +33,9 @@ interface PreparedSource {
  * Plain TypeScript on purpose: React subscribes to the snapshot with
  * `useSyncExternalStore` and never creates or touches an audio element.
  */
+export const MIN_RATE = 0.5;
+export const MAX_RATE = 2;
+
 export class PlayerController {
   private readonly engine: PlayerControllerOptions['engine'];
   private readonly resolveSource: PlayerControllerOptions['resolveSource'];
@@ -56,6 +59,7 @@ export class PlayerController {
   private preparation: AbortController | null = null;
   private lastLoggedElementDuration = 0;
   private sourceReady = false;
+  private rate = 1;
 
   constructor(options: PlayerControllerOptions) {
     this.engine = options.engine;
@@ -86,6 +90,23 @@ export class PlayerController {
    * layer. Snapshots update only on `timeupdate`, too coarse to keep video in sync.
    */
   currentTime = (): number => (this.sourceReady && Number.isFinite(this.element.currentTime) ? this.element.currentTime : this.position);
+
+  /** Playback speed for every track (0.5–2×), pitch kept. A new source keeps it too. */
+  setPlaybackRate = (rate: number): void => {
+    if (!Number.isFinite(rate)) return;
+    this.rate = Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round(rate * 100) / 100));
+    this.applyRate();
+  };
+
+  playbackRate = (): number => this.rate;
+
+  private applyRate(): void {
+    const element = this.element as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
+    element.preservesPitch = true;
+    element.webkitPreservesPitch = true;
+    element.defaultPlaybackRate = this.rate;
+    element.playbackRate = this.rate;
+  }
 
   /** Start a particular occurrence; repeated tracks keep their place in collections. */
   async playQueue(queue: Track[], index = 0): Promise<void> {
@@ -473,6 +494,8 @@ export class PlayerController {
     const previousObjectUrl = this.objectUrl;
     this.element.src = src;
     this.element.load();
+    // load() resets the rate to the default; keep the listener's speed.
+    this.applyRate();
     this.objectUrl = objectUrl;
 
     // Revoke only after the new source is attached. Revoking first can abort the load

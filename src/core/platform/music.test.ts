@@ -135,3 +135,20 @@ it('accepts only video IDs and local media-server URLs for music videos', async 
   mocks.invoke.mockResolvedValueOnce('https://rr1.googlevideo.com/x');
   await expect(videoStream('YXwYJyrKK5A')).rejects.toThrow('Video unavailable');
 });
+
+it('reads a playlist header and row IDs, and drops misaligned row IDs', async () => {
+  mocks.invoke.mockResolvedValueOnce({
+    items: [{ ...song, artUrl: null }], continuation: null,
+    header: { title: 'Road trip', description: 'Long drives', privacy: 'UNLISTED', owned: true },
+    setVideoIds: ['56B44F6D10557CC6'],
+  });
+  const page = await browseMusic('PLabc', 'playlist');
+  expect(page.header).toEqual({ title: 'Road trip', description: 'Long drives', privacy: 'UNLISTED', owned: true });
+  expect(page.setVideoIds).toEqual(['56B44F6D10557CC6']);
+  mocks.invoke.mockResolvedValueOnce({
+    items: [{ ...song, artUrl: null }], continuation: null, header: { owned: 'yes', privacy: 'SECRET' }, setVideoIds: ['a', 'b'],
+  });
+  const odd = await browseMusic('PLabc', 'playlist');
+  expect(odd.header).toEqual({ title: null, description: null, privacy: null, owned: false });
+  expect(odd.setVideoIds).toBeNull();
+});

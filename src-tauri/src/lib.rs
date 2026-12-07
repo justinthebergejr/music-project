@@ -12,6 +12,7 @@ mod media_cache;
 mod media_server;
 mod sidecar;
 mod music;
+mod music_actions;
 mod lyrics;
 
 use std::fs;
@@ -157,16 +158,34 @@ async fn music_video_for(state: State<'_, account::AccountState>, video_id: Stri
     }).await.map_err(|_| "Music task failed".to_string())?
 }
 
-/// Synced lyrics for the song playing now, from the first provider that has them.
+/// Synced lyrics for the song playing now, from the first chosen provider that has them.
 #[tauri::command]
-async fn lyrics_for(title: String, artist: String, album: Option<String>, duration_sec: u64, video_id: Option<String>) -> Result<Option<lyrics::Lyrics>, String> {
+async fn lyrics_for(title: String, artist: String, album: Option<String>, duration_sec: u64, video_id: Option<String>,
+    providers: Option<Vec<String>>) -> Result<Option<lyrics::Lyrics>, String> {
     if title.len() > 500 || artist.len() > 500 || album.as_ref().is_some_and(|a| a.len() > 500) {
         return Err("Invalid song details".into());
     }
+    let providers = providers.unwrap_or_default();
+    if providers.len() > 16 || providers.iter().any(|p| p.len() > 40) { return Err("Invalid lyrics sources".into()); }
     let video_id = video_id.filter(|id| id.len() == 11);
-    let query = lyrics::Query { title, artist, album: album.filter(|a| !a.trim().is_empty()), duration_sec, video_id };
+    let query = lyrics::Query { title, artist, album: album.filter(|a| !a.trim().is_empty()), duration_sec, video_id, providers };
     tauri::async_runtime::spawn_blocking(move || lyrics::lyrics_for(&query))
         .await.map_err(|_| "Lyrics task failed".to_string())
+}
+
+/// Save (or clear, with `null`) the listener's Musixmatch token in the OS credential store.
+#[tauri::command]
+async fn lyrics_token_set(token: Option<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        lyrics::set_user_token(token.as_deref().filter(|t| !t.trim().is_empty()))?;
+        Ok(lyrics::has_user_token())
+    }).await.map_err(|_| "Lyrics task failed".to_string())?
+}
+
+/// Whether a Musixmatch token is saved. The token itself never goes to the webview.
+#[tauri::command]
+async fn lyrics_token_status() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(lyrics::has_user_token).await.map_err(|_| "Lyrics task failed".to_string())
 }
 
 /// A video-only stream for the player's muted video layer. Audio never comes from here.
@@ -229,6 +248,75 @@ async fn music_artist(state: State<'_, account::AccountState>, id: String) -> Re
     let session = state.session();
     tauri::async_runtime::spawn_blocking(move || music::artist(&id, session.as_ref().map(|s| s.auth())))
         .await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Runs a signed-in account action on a worker thread. A session that expired is renewed
+/// through Google once, then the action is retried with the fresh cookies.
+async fn signed_in<T, F>(app: tauri::AppHandle, work: F) -> Result<T, String>
+where T: Send + 'static, F: for<'a> Fn(music::Auth<'a>) -> Result<T, String> + Send + 'static {
+    app.state::<account::AccountState>().session().ok_or("Not connected")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<account::AccountState>();
+        let session = state.session().ok_or("Not connected")?;
+        match work(session.auth()) {
+            Err(error) if error == "Sign-in expired" && account::refresh(&app, &state) == Ok(true) => {
+                let session = state.session().ok_or("Not connected")?;
+                work(session.auth())
+            }
+            other => other,
+        }
+    }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Like, dislike, or clear the rating on a song.
+#[tauri::command]
+async fn music_rate(app: tauri::AppHandle, video_id: String, rating: music_actions::Rating) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::rate(&video_id, rating, auth)).await
+}
+
+/// Save a playlist to the library, or remove it.
+#[tauri::command]
+async fn playlist_save(app: tauri::AppHandle, id: String, saved: bool) -> Result<(), String> {
+    let rating = if saved { music_actions::Rating::Like } else { music_actions::Rating::None };
+    signed_in(app, move |auth| music_actions::rate_playlist(&id, rating, auth)).await
+}
+
+/// The account's rating of a song.
+#[tauri::command]
+async fn music_rating(app: tauri::AppHandle, video_id: String) -> Result<music_actions::Rating, String> {
+    signed_in(app, move |auth| music_actions::rating(&video_id, auth)).await
+}
+
+/// Follow or unfollow an artist.
+#[tauri::command]
+async fn music_follow(app: tauri::AppHandle, channel_id: String, follow: bool) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::subscribe(&channel_id, follow, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_create(app: tauri::AppHandle, title: String, description: String, privacy: music_actions::Privacy,
+    video_ids: Vec<String>) -> Result<String, String> {
+    signed_in(app, move |auth| music_actions::create_playlist(&title, &description, privacy, &video_ids, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_edit(app: tauri::AppHandle, id: String, edit: music_actions::PlaylistEdit) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::edit_playlist(&id, &edit, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_add(app: tauri::AppHandle, id: String, video_ids: Vec<String>) -> Result<usize, String> {
+    signed_in(app, move |auth| music_actions::add_to_playlist(&id, &video_ids, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_remove(app: tauri::AppHandle, id: String, video_id: String, set_video_id: String) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::remove_from_playlist(&id, &video_id, &set_video_id, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::delete_playlist(&id, auth)).await
 }
 
 /// Display name and avatar URL only. Never carries cookies or other session material.
@@ -655,7 +743,18 @@ pub fn run() {
             music_artist,
             music_home,
             music_video_for,
+            music_rate,
+            music_rating,
+            music_follow,
+            playlist_create,
+            playlist_edit,
+            playlist_add,
+            playlist_remove,
+            playlist_delete,
+            playlist_save,
             lyrics_for,
+            lyrics_token_set,
+            lyrics_token_status,
             video_stream,
             account_profile,
             account_status,

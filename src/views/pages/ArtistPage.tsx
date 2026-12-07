@@ -8,6 +8,7 @@ import {
   type Layout,
 } from '../media';
 import { useMusic } from '../MusicContext';
+import { useFollow } from '../../features/account/follows';
 import { firstPlayable } from './LibraryPage';
 
 type Releases = 'albums' | 'singles';
@@ -28,6 +29,7 @@ export function ArtistPage({ id, title, onDiscography }: {
     album: null, durationSec: 0, artUrl: artist.artUrl, available: true,
   } : null;
   const list = artist ? (releases === 'albums' ? artist.albums : artist.singles) : [];
+  const follow = useFollow(artist?.kind === 'artist' && music.connected ? artist.id : null, artist?.subscribed ?? null, music.notify);
 
   useEffect(() => {
     const el = aboutRef.current;
@@ -57,7 +59,14 @@ export function ArtistPage({ id, title, onDiscography }: {
       {artist && <>
         <PrimaryActions disabled={!music.canPlay || songs.length === 0}
           onPlay={() => music.playItems(songs, firstPlayable(songs))}
-          onShuffle={() => songsPlaylist ? music.playCollection(songsPlaylist, true) : music.playItems(songs, 0, true)} />
+          onShuffle={() => songsPlaylist ? music.playCollection(songsPlaylist, true) : music.playItems(songs, 0, true)}>
+          {follow.following !== null && (
+            <button type="button" className="button-tonal follow-button" aria-pressed={follow.following}
+              disabled={follow.busy} onClick={() => follow.toggle(artist.name)}>
+              <Icon name={follow.following ? 'check' : 'plus'} />{follow.following ? 'Following' : 'Follow'}
+            </button>
+          )}
+        </PrimaryActions>
 
         <div className="artist-columns">
           <section className="artist-popular" aria-labelledby="popular-title">

@@ -7,9 +7,17 @@ export type IconName =
   | 'sliders' | 'queue' | 'queue-next' | 'grid' | 'list' | 'more' | 'external' | 'link'
   | 'panel-collapse' | 'panel-expand' | 'folder' | 'checks' | 'artist' | 'album' | 'sign-out'
   | 'verified' | 'channel' | 'video' | 'music' | 'fullscreen' | 'fullscreen-exit' | 'theater' | 'check'
-  | 'lyrics' | 'info';
+  | 'lyrics' | 'info' | 'plus' | 'edit' | 'trash' | 'playlist-add' | 'arrow-up' | 'arrow-down' | 'speed' | 'palette';
 
 const PATHS: Record<IconName, ReactNode> = {
+  plus: <path d="M12 5v14M5 12h14" />,
+  edit: <path d="M14.5 5.5 18.5 9.5M4.5 19.5l1-4.5L16 4.5a1.4 1.4 0 0 1 2 0l1.5 1.5a1.4 1.4 0 0 1 0 2L9 18.5z" />,
+  trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" />,
+  'playlist-add': <path d="M4 6.5h12M4 12h9M4 17.5h7M17.5 12.5v7M14 16h7" />,
+  'arrow-up': <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />,
+  'arrow-down': <path d="M12 5v14M6.5 13.5 12 19l5.5-5.5" />,
+  speed: <><path d="M4.5 17a8 8 0 1 1 15 0" /><path d="m12 13 4-4.5" /><circle cx="12" cy="13" r="1" /></>,
+  palette: <><path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.2-1-1.6-1-2.6 0-1 .8-1.7 1.8-1.7h2a4 4 0 0 0 4-4C20.6 7 16.8 3.5 12 3.5z" /><circle cx="7.8" cy="11" r="1" /><circle cx="10" cy="7.5" r="1" /><circle cx="14.2" cy="7.5" r="1" /></>,
   home: <path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z" />,
   heart: <path d="M12 20s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z" />,
   'heart-filled': <path fill="currentColor" d="M12 20s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z" />,

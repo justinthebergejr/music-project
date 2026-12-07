@@ -68,11 +68,14 @@ pub struct Query {
     pub duration_sec: u64,
     /// The YouTube video ID, for sources keyed to the exact recording.
     pub video_id: Option<String>,
+    /// Sources to ask, in the listener's order. Empty means the default order.
+    pub providers: Vec<String>,
 }
 
 impl Query {
     fn key(&self) -> String {
-        format!("{}\u{1f}{}\u{1f}{}", self.title.to_lowercase(), self.artist.to_lowercase(), self.duration_sec)
+        format!("{}\u{1f}{}\u{1f}{}\u{1f}{}", self.title.to_lowercase(), self.artist.to_lowercase(), self.duration_sec,
+            self.providers.join(","))
     }
 
     /// The song as given, then a plainer spelling ("Song (Remastered 2009)" by "A, B"
@@ -120,10 +123,9 @@ pub(crate) fn main_artist(artist: &str) -> String {
 
 type Provider = fn(&ureq::Agent, &Query) -> Option<Lyrics>;
 
-/// The order the user picked, then two more open sources. All are asked at once; the
-/// answer comes from the first one in this order that has the song.
-const PROVIDERS: [(&str, Provider); 7] = [
-    ("Spicy Lyrics", spicy_lyrics),
+/// The default order. Settings can reorder or switch off any of them. All chosen sources
+/// are asked at once; the answer comes from the first one in this order that has the song.
+pub const PROVIDERS: [(&str, Provider); 6] = [
     ("BiniLyrics", bini_lyrics),
     ("Musixmatch", musixmatch),
     ("Unison", unison),
@@ -156,10 +158,24 @@ pub fn lyrics_for(query: &Query) -> Option<Lyrics> {
     found
 }
 
+/// The sources to ask, in order: the listener's choice (unknown names dropped), or all.
+pub(crate) fn chosen(names: &[String]) -> Vec<(&'static str, Provider)> {
+    if names.is_empty() { return PROVIDERS.to_vec(); }
+    let mut out: Vec<(&'static str, Provider)> = Vec::new();
+    for name in names {
+        if let Some(found) = PROVIDERS.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)) {
+            if !out.iter().any(|(n, _)| *n == found.0) { out.push(*found); }
+        }
+    }
+    out
+}
+
 /// Every source at once, each trying the plainer spelling if the first finds nothing.
 fn ask_all(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
+    let providers = chosen(&query.providers);
+    if providers.is_empty() { return None; }
     let (sender, answers) = mpsc::channel();
-    for (index, (_, provider)) in PROVIDERS.iter().enumerate() {
+    for (index, (_, provider)) in providers.iter().enumerate() {
         let (sender, agent, query, provider) = (sender.clone(), agent.clone(), query.clone(), *provider);
         std::thread::spawn(move || {
             let found = query.variants().iter().find_map(|variant| provider(&agent, variant).filter(usable));
@@ -168,7 +184,7 @@ fn ask_all(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
     }
     drop(sender);
     let deadline = Instant::now() + OVERALL;
-    let mut results: Vec<Option<Option<Lyrics>>> = (0..PROVIDERS.len()).map(|_| None).collect();
+    let mut results: Vec<Option<Option<Lyrics>>> = (0..providers.len()).map(|_| None).collect();
     loop {
         // Settle as soon as every source ahead of a found answer has come back empty.
         for (index, result) in results.iter().enumerate() {
@@ -181,7 +197,7 @@ fn ask_all(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
         let wait = deadline.saturating_duration_since(Instant::now());
         match answers.recv_timeout(wait) {
             Ok((index, found)) => {
-                if found.is_none() { eprintln!("[lyrics] {}: nothing", PROVIDERS[index].0) }
+                if found.is_none() { eprintln!("[lyrics] {}: nothing", providers[index].0) }
                 results[index] = Some(found);
             }
             // Out of time (or everyone answered): the best that did come back.
@@ -195,10 +211,6 @@ fn usable(lyrics: &Lyrics) -> bool {
 }
 
 // ---- Providers ------------------------------------------------------------------
-
-/// Spicy Lyrics answers by Spotify track ID and needs a Spotify session token, which
-/// Malice does not have. Skipped until a Spotify sign-in exists.
-fn spicy_lyrics(_: &ureq::Agent, _: &Query) -> Option<Lyrics> { None }
 
 /// BiniLyrics: a match lookup that points at a TTML file.
 fn bini_lyrics(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
@@ -224,8 +236,8 @@ fn bini_lyrics(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
 }
 
 /// Musixmatch, through its desktop client's API: word timing (richsync) when the song has
-/// it, then line timing, then plain text. Musixmatch now hands anonymous clients a guest
-/// token that only returns placeholder text, so this is skipped until a real token exists.
+/// it, then line timing, then plain text. Anonymous clients now get a guest token that only
+/// returns placeholder text, so this uses the listener's own token from Settings when set.
 fn musixmatch(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
     let token = musixmatch_token(agent)?;
     let mut url = Url::parse(&format!("{MUSIXMATCH}/macro.subtitles.get")).ok()?;
@@ -240,6 +252,7 @@ fn musixmatch(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
     let payload: serde_json::Value = serde_json::from_str(&get(agent, url.as_str())?).ok()?;
     if payload.pointer("/message/header/status_code").and_then(|v| v.as_u64()) == Some(401) {
         forget_musixmatch_token();
+        if user_token().is_some() { eprintln!("[lyrics] Musixmatch refused the saved token"); }
         return None;
     }
     let calls = payload.pointer("/message/body/macro_calls")?;
@@ -272,6 +285,7 @@ type Token = Option<(Instant, String)>;
 static MUSIXMATCH_TOKEN: OnceLock<Mutex<Token>> = OnceLock::new();
 
 fn musixmatch_token(agent: &ureq::Agent) -> Option<String> {
+    if let Some(token) = user_token() { return Some(token); }
     let slot = MUSIXMATCH_TOKEN.get_or_init(|| Mutex::new(None));
     if let Some((at, token)) = slot.lock().ok()?.as_ref() {
         if at.elapsed() < MUSIXMATCH_TOKEN_TTL { return Some(token.clone()); }
@@ -284,6 +298,51 @@ fn musixmatch_token(agent: &ureq::Agent) -> Option<String> {
     *slot.lock().ok()? = Some((Instant::now(), token.clone()));
     Some(token)
 }
+
+// ---- The listener's Musixmatch token ---------------------------------------------
+// Kept in the OS credential store (Keychain / Credential Manager), never on disk in plain
+// text or in the webview. Read once per session, then held in memory.
+
+const KEYRING_SERVICE: &str = "com.malice.player";
+const KEYRING_USER: &str = "musixmatch-user-token";
+static USER_TOKEN: OnceLock<Mutex<Option<Option<String>>>> = OnceLock::new();
+
+fn user_token() -> Option<String> {
+    let slot = USER_TOKEN.get_or_init(|| Mutex::new(None));
+    let mut slot = slot.lock().ok()?;
+    if slot.is_none() {
+        let stored = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok().and_then(|e| e.get_password().ok());
+        *slot = Some(stored.filter(|t| valid_token(t)));
+    }
+    slot.clone().flatten()
+}
+
+pub(crate) fn valid_token(token: &str) -> bool {
+    (16..=200).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && !token.bytes().all(|b| b == b'0')
+}
+
+/// Saves (or with `None`, clears) the listener's token. Cached answers are dropped so the
+/// next song asks again.
+pub fn set_user_token(token: Option<&str>) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|_| "Credential store unavailable")?;
+    match token.map(str::trim) {
+        Some(token) => {
+            if !valid_token(token) { return Err("That does not look like a Musixmatch token".into()); }
+            entry.set_password(token).map_err(|_| "Could not save the token")?;
+        }
+        None => match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(_) => return Err("Could not remove the token".into()),
+        },
+    }
+    if let Some(slot) = USER_TOKEN.get() { if let Ok(mut slot) = slot.lock() { *slot = None } }
+    forget_musixmatch_token();
+    if let Some(cache) = CACHE.get() { if let Ok(mut cache) = cache.lock() { cache.clear() } }
+    Ok(())
+}
+
+pub fn has_user_token() -> bool { user_token().is_some() }
 
 fn forget_musixmatch_token() {
     if let Some(slot) = MUSIXMATCH_TOKEN.get() { if let Ok(mut slot) = slot.lock() { *slot = None } }
@@ -595,6 +654,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn provider_choice_keeps_order_and_drops_unknown_names() {
+        let names: Vec<&str> = chosen(&[]).iter().map(|(n, _)| *n).collect();
+        assert_eq!(names.len(), PROVIDERS.len());
+        let picked: Vec<&str> = chosen(&["lrclib".into(), "Nope".into(), "Musixmatch".into(), "LRCLIB".into()])
+            .iter().map(|(n, _)| *n).collect();
+        assert_eq!(picked, ["LRCLIB", "Musixmatch"]);
+    }
+
+    #[test]
+    fn musixmatch_tokens_are_checked() {
+        assert!(valid_token("2203269256ff7abcb649269df00e14c833dbf4ddfb5b36a1aae8b0"));
+        assert!(!valid_token("short"));
+        assert!(!valid_token(&"0".repeat(54)));
+        assert!(!valid_token("has spaces in it which is wrong"));
+    }
+
+    #[test]
     fn plainer_spellings() {
         assert_eq!(clean_title("Song (Remastered 2009)"), "Song");
         assert_eq!(clean_title("Song (feat. Someone) [Official Video]"), "Song");
@@ -604,7 +680,7 @@ mod tests {
         assert_eq!(main_artist("A, B & C"), "A");
         assert_eq!(main_artist("A feat. B"), "A");
         assert_eq!(main_artist("Simon & Garfunkel"), "Simon");
-        let query = Query { title: "Song (Live)".into(), artist: "Band \u{2022} 2.4B plays".into(), album: None, duration_sec: 1, video_id: None };
+        let query = Query { title: "Song (Live)".into(), artist: "Band \u{2022} 2.4B plays".into(), album: None, duration_sec: 1, video_id: None, providers: Vec::new() };
         let variants = query.variants();
         assert_eq!(variants[0].artist, "Band");
         assert_eq!(variants.len(), 1);

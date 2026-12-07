@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
@@ -11,7 +11,10 @@ import {
 } from '../core/platform/window';
 import { Icon, PlayingBars } from './Icon';
 import { TrackArtwork } from './TrackArtwork';
-import { Artwork, ArtistNames, albumItem } from './media';
+import { Artwork, ArtistNames, SelectMenu, albumItem } from './media';
+import { LyricsOffset } from './LyricsOffset';
+import { useLyricsOffset } from '../features/settings/useSettings';
+import { SPEEDS } from '../core/settings/settings';
 import { useMusic } from './MusicContext';
 import { LyricsView } from './Lyrics';
 import { SongAbout } from './SongAbout';
@@ -78,6 +81,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
+  liked = null, onLike, playbackRate = 1, onPlaybackRate,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -105,12 +109,23 @@ export function NowPlaying({
   onVideoView?: (view: VideoView) => void;
   onVideoReady?: (url: string) => void;
   onVideoFailed?: (url: string) => void;
+  /** The account's rating of the song; null when unknown or signed out. */
+  liked?: boolean | null;
+  onLike?: (liked: boolean) => void;
+  playbackRate?: number;
+  onPlaybackRate?: (rate: number) => void;
 }) {
   const { track, state, positionSec, durationSec, shuffle, repeat, error, queue, index } = snapshot;
   const music = useMusic();
   const current = song ?? track;
   const lyrics = useLyrics(current);
   const gradient = useArtworkGradient(current?.artUrl ?? null);
+  // This song's lyric timing fix: lyrics follow the audio shifted by it, and seeking from a
+  // line lands where that line is actually sung.
+  const [offsetMs] = useLyricsOffset(current?.id ?? null);
+  const lyricTime = useMemo(() => (currentTime ? () => currentTime() - offsetMs / 1000 : undefined), [currentTime, offsetMs]);
+  const lyricSeek = useCallback((seconds: number) => onSeek(Math.max(0, seconds + offsetMs / 1000)), [onSeek, offsetMs]);
+  const synced = lyrics.status === 'ready' && lyrics.lyrics.sync !== 'none' && lyrics.lyrics.lines.length > 0;
   // Checked for every song: the video button is disabled ahead of time when there is none.
   const videoUnavailable = video?.available === false || video?.status === 'none';
   const albumLink: MusicItem | null = current?.albumId && current.album
@@ -249,6 +264,19 @@ export function NowPlaying({
     </>
   );
 
+  const canLike = Boolean(onLike && current?.id.startsWith('yt:'));
+  const likeButton = canLike ? (
+    <button type="button" className="ghost-icon like-button" aria-pressed={Boolean(liked)}
+      aria-label={liked ? 'Remove from Liked Songs' : 'Add to Liked Songs'} title={liked ? 'Remove from Liked Songs' : 'Like'}
+      onClick={() => onLike?.(!liked)}><Icon name={liked ? 'heart-filled' : 'heart'} /></button>
+  ) : null;
+  const speedMenu = onPlaybackRate ? (
+    <SelectMenu compact label="Playback speed" value={String(playbackRate)}
+      options={SPEEDS.map((rate) => ({ value: String(rate), label: `${rate}×` }))}
+      onChange={(value) => onPlaybackRate(Number(value))} />
+  ) : null;
+  const lyricsTools = synced ? <div className="lyrics-tools"><LyricsOffset trackId={current?.id ?? null} /></div> : null;
+
   const queueRow = (item: (typeof queue)[number], position: number) => (
     <li key={`${position}:${item.id}`}>
       <button type="button" aria-current={position === index ? 'true' : undefined} onClick={() => onJump?.(position)}>
@@ -302,6 +330,7 @@ export function NowPlaying({
               : track?.title ?? 'No track'}</span>
             <span className="row-subtitle">{track ? <ArtistNames text={track.artist} links={track.artists} /> : ''}</span>
           </span>
+          {likeButton}
           {loaded && !expanded && (
             <span className="np-head-views">
               <button type="button" className="ghost-icon" aria-label="Theater view" title="Theater view"
@@ -321,7 +350,7 @@ export function NowPlaying({
         <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
         <div ref={heroPoster} className="video-poster" aria-hidden="true" />
         {videoUrl && currentTime && !expanded && (
-          <MusicVideo url={videoUrl} currentTime={currentTime} playing={state === 'playing'}
+          <MusicVideo url={videoUrl} currentTime={currentTime} playing={state === 'playing'} rate={playbackRate}
             onReady={heroReady} onFailed={onVideoFailed} />
         )}
         {loaded && !expanded && (
@@ -340,10 +369,13 @@ export function NowPlaying({
       </div>
       <div className="np-body">
         <div className="np-meta">
-          <h2>{albumLink && track
-            ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
-            : track?.title ?? 'No track'}</h2>
-          <p>{track ? <ArtistNames text={track.artist} links={track.artists} /> : '—'}</p>
+          <div className="np-meta-text">
+            <h2>{albumLink && track
+              ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
+              : track?.title ?? 'No track'}</h2>
+            <p>{track ? <ArtistNames text={track.artist} links={track.artists} /> : '—'}</p>
+          </div>
+          {likeButton}
         </div>
         <label className="sr-only" htmlFor="player-seek">Playback position</label>
         <input id="player-seek" className="scrubber" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}
@@ -361,6 +393,7 @@ export function NowPlaying({
             style={progressStyle(volume)} aria-valuetext={`${Math.round(volume * 100)}%`}
             onChange={(event) => onVolume(Number(event.target.value))} />
           <Icon name="volume-high" />
+          {speedMenu}
         </div>
         {error && <p className="playback-error" role="alert">{error.message}</p>}
         {onSheet && (
@@ -409,7 +442,8 @@ export function NowPlaying({
       </div>
       <div ref={lyricsBox} className="np-lyrics" hidden={sheet !== 'lyrics'}
         style={withLyrics ? { height: under.height, flex: 'none' } : undefined}>
-        {sheet === 'lyrics' && <LyricsView state={lyrics} currentTime={currentTime} onSeek={onSeek} variant="panel" />}
+        {sheet === 'lyrics' && <LyricsView state={lyrics} currentTime={lyricTime} onSeek={lyricSeek} variant="panel" />}
+        {sheet === 'lyrics' && lyricsTools}
       </div>
       <div className="np-about" hidden={!aboutShown}>
         {aboutShown && <SongAbout song={current} next={queue[index + 1] ?? null} nextIndex={index + 1}
@@ -417,7 +451,9 @@ export function NowPlaying({
       </div>
       {theater.value && currentTime && createPortal(
         <VideoTheater mode={theater.value} leaving={theater.leaving} url={videoUrl} loading={videoPending}
-          lyrics={lyrics} gradient={gradient} albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
+          lyrics={lyrics} lyricTime={lyricTime ?? currentTime} onLyricSeek={lyricSeek} lyricsTools={lyricsTools}
+          like={likeButton} speed={speedMenu} rate={playbackRate}
+          gradient={gradient} albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
           videoMode={videoMode} onVideoMode={onVideoMode} videoUnavailable={videoUnavailable}
           artUrl={track?.artUrl ?? null} takeOrigin={takeOrigin} landing={landing} onHandBack={handBack}
           currentTime={currentTime} onReady={onVideoReady} onFailed={onVideoFailed}
@@ -440,7 +476,7 @@ export function NowPlaying({
  *   Minimize / Maximize / Close controls on hover alongside the bottom media bar.
  */
 function VideoTheater({
-  mode, leaving, url, loading, lyrics, gradient, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
+  mode, leaving, url, loading, lyrics, lyricTime, onLyricSeek, lyricsTools, like, speed, rate, gradient, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
   currentTime, onReady, onFailed, playing, title, artist, artists, transport, onTogglePlay,
   positionSec, durationSec, seekable, onSeek, volume, onVolume, onSwitchMode, onClose,
 }: {
@@ -457,6 +493,13 @@ function VideoTheater({
   landing: () => VideoOrigin | null;
   /** Shown beside the cover when there is no video picture. */
   lyrics: LyricsState;
+  /** The audio clock shifted by the song's lyric timing fix, and seeking that undoes it. */
+  lyricTime: () => number;
+  onLyricSeek: (seconds: number) => void;
+  lyricsTools: ReactNode;
+  like: ReactNode;
+  speed: ReactNode;
+  rate: number;
   /** Cover colors for the song view's moving background. */
   gradient: readonly string[];
   albumLink: MusicItem | null;
@@ -653,9 +696,12 @@ function VideoTheater({
           <TrackArtwork url={artUrl} title={title} />
         </div>
         {!pictureReady && songLayout === 'split' && (
-          <div className="vt-lyrics"><LyricsView state={lyrics} currentTime={currentTime} onSeek={onSeek} variant="theater" /></div>
+          <div className="vt-lyrics">
+            <LyricsView state={lyrics} currentTime={lyricTime} onSeek={onLyricSeek} variant="theater" />
+            {lyricsTools}
+          </div>
         )}
-        {url && <MusicVideo url={url} currentTime={currentTime} playing={playing} onReady={ready} onFailed={onFailed} />}
+        {url && <MusicVideo url={url} currentTime={currentTime} playing={playing} rate={rate} onReady={ready} onFailed={onFailed} />}
         {(loading || (url !== null && !pictureReady)) && (
           <span className="video-progress vt-progress" role="status" aria-label="Loading music video" />
         )}
@@ -695,6 +741,7 @@ function VideoTheater({
                 : title}</h2>
               {artist && <p><ArtistNames text={artist} links={artists} /></p>}
             </div>
+            {like}
             <div className="vt-transport">{transport}</div>
             <div className="vt-right">
               <div className="volume-row vt-volume">
@@ -704,6 +751,7 @@ function VideoTheater({
                 <input id="theater-volume" className="scrubber volume-slider" type="range" min={0} max={1} step={0.01} value={volume}
                   style={progressStyle(volume)} aria-valuetext={`${Math.round(volume * 100)}%`}
                   onChange={(event) => onVolume(Number(event.target.value))} />
+                {speed}
               </div>
               <div className="vt-view-buttons">
                 {onVideoMode && (videoUnavailable

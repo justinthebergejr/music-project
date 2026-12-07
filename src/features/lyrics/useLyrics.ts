@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Track } from '../../core/library/types';
 import type { Lyrics } from '../../core/lyrics/types';
 import { lyricsFor } from '../../core/platform/lyrics';
+import { getSettings, subscribeSettings } from '../../core/settings/settings';
 
 export type LyricsState =
   | { status: 'idle' | 'loading' | 'none' | 'error'; lyrics: null }
@@ -9,6 +10,17 @@ export type LyricsState =
 
 /** Found lyrics stay in memory for the session only, so going back to a song is instant. */
 const found = new Map<string, Lyrics | null>();
+
+/** The sources switched on, in the listener's order. */
+function sources(): string[] {
+  return getSettings().lyricsProviders.filter((p) => p.on).map((p) => p.name);
+}
+// Changing the sources in Settings asks again next time.
+let lastOrder = sources().join(',');
+subscribeSettings(() => {
+  const order = sources().join(',');
+  if (order !== lastOrder) { lastOrder = order; found.clear(); }
+});
 const MAX_REMEMBERED = 64;
 
 function remember(key: string, lyrics: Lyrics | null) {
@@ -27,7 +39,9 @@ export function useLyrics(track: Track | null, enabled = true): LyricsState {
     // Linked artist names are clean; the display text can carry extras like play counts.
     const artist = track.artists?.length ? track.artists.map((link) => link.name).join(', ') : (track.artist ?? '').split(' \u2022 ')[0];
     const videoId = track.id.startsWith('yt:') ? track.id.slice(3) : null;
-    lyricsFor(track.title, artist, track.album, track.durationSec, videoId).then((lyrics) => {
+    const chosen = sources();
+    if (!chosen.length) { setState({ key, value: { status: 'none', lyrics: null } }); return; }
+    lyricsFor(track.title, artist, track.album, track.durationSec, videoId, chosen).then((lyrics) => {
       remember(key, lyrics);
       if (active) setState({ key, value: lyrics ? { status: 'ready', lyrics } : { status: 'none', lyrics: null } });
     }).catch(() => {

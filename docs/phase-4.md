@@ -1,0 +1,93 @@
+# Phase 4: setup, settings, account actions, compact layout
+
+Branch `phase/4-settings-library`, based on `main` @ `425230a` (which already holds the
+first Phase 4 attempt, PR #11). That attempt's frontend was replaced: see `llm-log.md` §26.
+The eight summary documents it added at the root and `docs/phase-4-*.md` were removed.
+
+## Scope
+
+| Owner's list | State | Where |
+|---|---|---|
+| First-run setup: color scheme + YouTube Music sign-in | Done | `views/Setup.tsx`, `views/ColorSchemePicker.tsx` |
+| Malice Default / Custom Color / Cover Art Inspired (white when idle) | Done | `features/theme/useAppPalette.ts`, `core/theme/tokens.ts` |
+| Settings page: appearance, motion, playback, cache, lyrics, account | Done | `views/pages/SettingsPage.tsx`, `core/settings/settings.ts` |
+| Lyrics provider order and on/off | Done | Settings → Lyrics; Rust `lyrics::chosen` |
+| Musixmatch user token | Done, kept in the OS credential store | `lyrics.rs::set_user_token` |
+| Per-song lyrics timing offset | Done, remembered per track | `views/LyricsOffset.tsx` (hover the lyrics) |
+| Mobile layout when taller than wide | Done | `useCompactLayout`, `MiniPlayer`, `.product-shell[data-layout='compact']` |
+| Like songs | Done: player heart, mini player, every song menu | `features/account/likes.ts`, `music_actions::rate` |
+| Follow / unfollow artist | Done: artist page and About card | `features/account/follows.ts`, `music_actions::subscribe` |
+| Save playlists (someone else's) to the library | Done | Collection page **Save** |
+| Create playlists | Done: Library, sidebar, Add to playlist → New | `PlaylistForm`, `music_actions::create_playlist` |
+| Edit playlist title, description, visibility | Done | Collection page **Edit details** (own playlists only) |
+| Edit playlist cover art | Partial: opens the playlist on YouTube Music | See gaps |
+| Add songs (or whole albums/playlists) to a playlist | Done | Song and collection menus |
+| Remove a song from your playlist | Done | Row menu on your own playlists |
+| Delete playlist | Done, with confirmation | Collection page |
+| Volume bar missing with lyrics open | Fixed | `App.css` |
+| Speed up songs and music videos | Done: 0.5×–2×, pitch kept, video follows | `PlayerController.setPlaybackRate`, `MusicVideo` `rate` |
+| Artist logos (Refractify method) | **Not done** | See gaps |
+| Spotify Canvas / Spotify sign-in / Spicy Lyrics | **Not done** | See gaps |
+
+## Design notes
+
+- All account writes go through `music_actions.rs`: fixed music.youtube.com endpoints,
+  the existing session (`Auth`, never sent to the webview), IDs checked in Rust and TS,
+  one automatic session refresh on "Sign-in expired" (`lib.rs::signed_in`).
+- A playlist is editable only when YouTube Music says so (`musicEditablePlaylistDetailHeaderRenderer`).
+  Row removal uses `playlistSetVideoId`, so repeated songs remove only the chosen row.
+- Settings live in one validated local-storage document (`malice.settings`). Secrets never
+  do. Unknown values fall back to defaults; new lyric sources are appended switched on.
+- Existing installs see setup once after updating (it is skippable, and Settings →
+  Appearance → **Run again** reopens it).
+
+## Checks run (Linux container, not native)
+
+- `tsc --noEmit`, `eslint --max-warnings=0`: clean.
+- `vitest`: **123 passed** (was 112).
+- `cargo test`: **97 passed / 9 ignored** (was 87). New: playlist header/ownership/row IDs,
+  follow state, like status, playlist edit results, ID and token validation, provider order.
+- Browser preview screenshots (no Tauri): setup, settings, compact layout, player panel
+  with heart/speed/lyrics volume, playlist dialogs, coral/teal/white accents.
+- **Not run:** any live YouTube Music write (no account in the container), Windows or
+  macOS native builds. The endpoints and payloads follow YouTube Music's web client and
+  ytmusicapi; they are unverified against a real account until the checklist below passes.
+
+## Manual checklist (both Windows and macOS)
+
+- [ ] First launch shows setup; each scheme recolors setup live; Skip and Sign in both finish.
+- [ ] Custom Color: presets and the picker; hover on accent buttons stays in the custom hue.
+- [ ] Cover Art Inspired: white with nothing playing; follows each new cover; never shows the last song's color.
+- [ ] Heart a song in the player, unheart it; it appears in / leaves Liked Songs.
+- [ ] Follow and unfollow an artist from the artist page and from About; reload the page.
+- [ ] New playlist (empty) from Library and from the sidebar.
+- [ ] Add a song, then a whole album, to a playlist; adding again says "Already in".
+- [ ] Edit details: rename, description, visibility; reload shows the changes on YouTube Music.
+- [ ] Remove one copy of a repeated song from your playlist.
+- [ ] Delete a playlist; it leaves the sidebar.
+- [ ] Save someone else's playlist; it appears in Library; unsave it.
+- [ ] Lyrics: reorder sources, switch one off; the next song uses the new order.
+- [ ] Musixmatch token: save, then remove; the token never shows again after saving.
+- [ ] Lyrics timing: nudge a music video's lyrics; the value is remembered next time.
+- [ ] Speed 1.5× on a song and on a music video: pitch kept, video stays in sync.
+- [ ] Volume slider visible with lyrics open.
+- [ ] Resize the window taller than wide: tabs at the bottom, mini player, player opens as a sheet.
+- [ ] Settings → Motion → Reduced: no slide/morph animations.
+
+## Known gaps
+
+- **Playlist cover upload.** YouTube Music's upload flow is internal to its web client;
+  the documented API (`playlistImages.insert`) needs Google OAuth, which Malice does not use.
+  Edit details links to the playlist on music.youtube.com, where the pencil on the cover
+  uploads one.
+- **Artist logos.** The Refractify method reads the Apple Music web player's embedded token
+  and calls Apple's private catalog API. Getting that token was blocked as unauthorized
+  access in this session, so it was not built. Needs an explicit owner decision (an Apple
+  developer token of his own would be the supported route).
+- **Spotify Canvas, Spotify sign-in and Spicy Lyrics** need a Spotify session token used
+  against private endpoints; the same concern applies. Spicy Lyrics was removed from the
+  provider list rather than kept as a stub that always returns nothing.
+- "Add to playlist" lists every library playlist. Saved playlists owned by others reject
+  the add, and the dialog says so; YouTube Music's library list does not mark ownership.
+- Follow is offered on YouTube Music artist pages, not plain YouTube channels.
+- Visual design remains in progress.

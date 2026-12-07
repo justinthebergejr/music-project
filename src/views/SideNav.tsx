@@ -15,9 +15,12 @@ export function activeNav(route: Route): NavTarget | null {
  * Left navigation. Collapsed it is a rail of icons and playlist covers; expanded it adds
  * labels. Labels stay mounted and fade, so nothing pops while the column animates.
  */
-export function SideNav({ expanded, onToggle, route, onNavigate, playlists, onOpenPlaylist, connected }: {
+export function SideNav({ expanded, onToggle, route, onNavigate, playlists, onOpenPlaylist, connected, compact = false, onNewPlaylist }: {
   expanded: boolean; onToggle: () => void; route: Route; onNavigate: (target: NavTarget) => void;
   playlists: MusicItem[]; onOpenPlaylist: (item: MusicItem) => void; connected: boolean;
+  /** Bottom tab bar instead of a rail. */
+  compact?: boolean;
+  onNewPlaylist?: () => void;
 }) {
   const active = activeNav(route);
   const item = (target: NavTarget, icon: IconName, label: string) => (
@@ -28,6 +31,15 @@ export function SideNav({ expanded, onToggle, route, onNavigate, playlists, onOp
     </a>
   );
   const openPlaylist = route.name === 'collection' ? route.item.id : null;
+  if (compact) {
+    return (
+      <nav className="tab-bar" aria-label="Main navigation">
+        {item('home', 'home', 'Home')}
+        {item('library', 'library', 'Library')}
+        {item('settings', 'settings', 'Settings')}
+      </nav>
+    );
+  }
   return (
     <nav className="side-nav" data-expanded={expanded || undefined} aria-label="Main navigation">
       <div className="nav-brand" data-tauri-drag-region>
@@ -40,6 +52,13 @@ export function SideNav({ expanded, onToggle, route, onNavigate, playlists, onOp
         {item('home', 'home', 'Home')}
         {item('library', 'library', 'Library')}
       </div>
+      {connected && onNewPlaylist && (
+        <div className="nav-new">
+          <button type="button" className="nav-item" onClick={onNewPlaylist} title={expanded ? undefined : 'New playlist'}>
+            <Icon name="plus" /><span className="nav-label">New playlist</span>
+          </button>
+        </div>
+      )}
       {connected && playlists.length > 0 && (
         <div className="nav-playlists">
           <ul aria-label="Playlists">

@@ -1,9 +1,14 @@
 import { readArtwork } from '../platform/artwork';
-import { gradientFromPixels, paletteFromPixels, type ArtworkPalette } from './palette';
+import { gradientFromPixels, paletteFromPixels, vividPaletteFromPixels, type ArtworkPalette } from './palette';
 
 /** One small sample per artwork, independent of the audio animation loop. */
 export async function extractArtworkPalette(url: string, signal: AbortSignal): Promise<ArtworkPalette> {
   return paletteFromPixels(await samplePixels(url, signal));
+}
+
+/** The Cover Art Inspired scheme's accent: the cover's own hue, kept vivid. */
+export async function extractVividPalette(url: string, signal: AbortSignal): Promise<ArtworkPalette> {
+  return vividPaletteFromPixels(await samplePixels(url, signal));
 }
 
 /** Colors for the lyrics background, from the same small sample. */

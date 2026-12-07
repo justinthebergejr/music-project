@@ -32,7 +32,7 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ITEMS: usize = 200;
 /// One Music request at a time. Callers wait their turn (each request is bounded by a
 /// 12s timeout) instead of failing: the profile and library reads start together.
-static REQUEST: Mutex<()> = Mutex::new(());
+pub(crate) static REQUEST: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -125,9 +125,34 @@ fn collect_rows(json: &serde_json::Value, visit: &mut impl FnMut(&serde_json::Va
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Page {
     pub items: Vec<Item>,
     pub continuation: Option<String>,
+    /// A playlist's own details (first page only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<PlaylistHeader>,
+    /// Per-row IDs for removing songs from the account's own playlist, aligned with `items`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set_video_ids: Option<Vec<String>>,
+}
+
+impl Page {
+    pub(crate) fn new(items: Vec<Item>, continuation: Option<String>) -> Self {
+        Page { items, continuation, header: None, set_video_ids: None }
+    }
+}
+
+/// What a playlist page says about the playlist itself. `owned` is true only when the
+/// signed-in account can edit it.
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlaylistHeader {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// `PUBLIC`, `UNLISTED` or `PRIVATE`, when the account owns the playlist.
+    pub privacy: Option<&'static str>,
+    pub owned: bool,
 }
 
 pub(crate) fn search(query: &str, kind: SearchKind, continuation: Option<&str>) -> Result<Page, String> {
@@ -252,6 +277,9 @@ pub(crate) struct Artist {
     pub kind: &'static str,
     /// YouTube's badge: `artist` (official artist channel) or `verified`.
     pub verified: Option<&'static str>,
+    /// Whether the signed-in account follows this artist. Absent when signed out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscribed: Option<bool>,
 }
 
 /// An artist page: header, popular songs, and releases. Metadata only.
@@ -366,7 +394,7 @@ fn parse_uploads(json: &serde_json::Value) -> Page {
             }
         });
     }
-    Page { items, continuation: next }
+    Page::new(items, next)
 }
 
 fn parse_about(json: &serde_json::Value) -> About {
@@ -428,6 +456,7 @@ fn artist_page(id: &str, auth: Option<Auth<'_>>) -> Result<Artist, String> {
         description: artist.description.map(|d| d.chars().take(2000).collect()),
         subscribers: artist.subscribers, art_url: artwork(&artist.thumbnails),
         songs_playlist, songs, albums, singles, playlists: Vec::new(), kind: "artist", verified: None,
+        subscribed: if auth.is_some() { serde_json::from_str(&raw).ok().as_ref().and_then(artist_subscribed) } else { None },
     })
 }
 
@@ -506,7 +535,7 @@ fn channel_page(id: &str, raw: &str) -> Result<Artist, String> {
     // Every channel's uploads are the "UU" playlist: same ID after the "UC" prefix.
     let uploads = id.strip_prefix("UC").map(|rest| format!("UU{rest}"));
     Ok(Artist { id: id.to_owned(), name: name.chars().take(200).collect(), description, subscribers, art_url,
-        songs_playlist: uploads, songs, albums, singles: Vec::new(), playlists, kind: "channel", verified: None })
+        songs_playlist: uploads, songs, albums, singles: Vec::new(), playlists, kind: "channel", verified: None, subscribed: None })
 }
 
 /// "Channel • 12K views" -> "12K". Anything else is not shown as a play count.
@@ -940,7 +969,7 @@ fn artist_byline(raw: &str) -> String {
 
 /// A stale cookie still gets HTTP 200, with a signed-out page. Never show that as an
 /// empty library.
-fn signed_out(json: &serde_json::Value) -> bool {
+pub(crate) fn signed_out(json: &serde_json::Value) -> bool {
     json.pointer("/responseContext/serviceTrackingParams").and_then(|v| v.as_array())
         .is_some_and(|services| services.iter().flat_map(|s| s.get("params").and_then(|p| p.as_array()).into_iter().flatten())
             .any(|param| param.get("key").and_then(|k| k.as_str()) == Some("logged_in")
@@ -1002,7 +1031,7 @@ fn request(q: &impl PostQuery, cursor: Option<&str>, auth: Option<Auth<'_>>) -> 
 }
 
 /// Fixed music.youtube.com endpoints only; callers pass a constant URL.
-fn post(endpoint: &str, mut body: serde_json::Map<String, serde_json::Value>, cursor: Option<&str>, auth: Option<Auth<'_>>) -> Result<String, String> {
+pub(crate) fn post(endpoint: &str, mut body: serde_json::Map<String, serde_json::Value>, cursor: Option<&str>, auth: Option<Auth<'_>>) -> Result<String, String> {
     body.insert("context".into(), serde_json::json!({"client": {
         "clientName": "WEB_REMIX", "clientVersion": "1.20261125.01.00", "hl": "en", "gl": "US"
     }}));
@@ -1078,7 +1107,7 @@ fn finish(items: Vec<Item>, continuation: Option<String>) -> Result<Page, String
     finish_check(&items)?;
     let continuation = if items.is_empty() { None } else { continuation };
     validate_cursor(continuation.as_deref())?;
-    Ok(Page { items, continuation })
+    Ok(Page::new(items, continuation))
 }
 
 fn finish_check(items: &[Item]) -> Result<(), String> {
@@ -1219,22 +1248,57 @@ fn playlist_page(raw: &str) -> Result<Page, String> {
 fn playlist_page_with_auth(raw: &str, authenticated: bool) -> Result<Page, String> {
     let json: serde_json::Value = serde_json::from_str(raw).map_err(|_| "Invalid Music response")?;
     if authenticated && signed_out(&json) { return Err("Sign-in expired".into()); }
-    if let Some(shelf) = find_key(&json, "musicPlaylistShelfRenderer") {
-        let rows = shelf.get("contents").and_then(|v| v.as_array()).map(Vec::as_slice).unwrap_or(&[]);
+    let header = if authenticated { playlist_header(&json) } else { None };
+    let owned = header.as_ref().is_some_and(|h| h.owned);
+    let rows = if let Some(shelf) = find_key(&json, "musicPlaylistShelfRenderer") {
+        shelf.get("contents")
+    } else if let Some(action) = find_key(&json, "appendContinuationItemsAction") {
+        action.get("continuationItems")
+    } else {
+        None
+    };
+    if let Some(rows) = rows {
+        let rows: Vec<&serde_json::Value> = rows.as_array().map(|r| r.iter().filter_map(|r| r.get("musicResponsiveListItemRenderer")).collect())
+            .unwrap_or_default();
         if rows.len() > MAX_ITEMS + 1 { return Err("Music page too large".into()); }
-        let items = rows.iter().filter_map(|r| r.get("musicResponsiveListItemRenderer")).map(song_row).collect();
-        return finish(items, result_continuation(&json, "browse"));
-    }
-    if let Some(action) = find_key(&json, "appendContinuationItemsAction") {
-        let rows = action.get("continuationItems").and_then(|v| v.as_array()).map(Vec::as_slice).unwrap_or(&[]);
-        if rows.len() > MAX_ITEMS + 1 { return Err("Music page too large".into()); }
-        let items = rows.iter().filter_map(|r| r.get("musicResponsiveListItemRenderer")).map(song_row).collect();
-        return finish(items, result_continuation(&json, "browse"));
+        let items = rows.iter().copied().map(song_row).collect();
+        let mut page = finish(items, result_continuation(&json, "browse"))?;
+        // Continuation pages carry no header; the caller already knows ownership then.
+        if authenticated && (owned || header.is_none()) {
+            let ids: Vec<String> = rows.iter().map(|row| row.pointer("/playlistItemData/playlistSetVideoId")
+                .and_then(|v| v.as_str()).filter(|id| valid_set_id(id)).unwrap_or("").to_owned()).collect();
+            if ids.iter().any(|id| !id.is_empty()) { page.set_video_ids = Some(ids); }
+        }
+        page.header = header;
+        return Ok(page);
     }
     if json.get("onResponseReceivedActions").is_some() {
         return finish(Vec::new(), None);
     }
     Err("Music response changed".into())
+}
+
+fn valid_set_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Title, description and (for the account's own playlists) privacy, from a playlist page.
+pub(crate) fn playlist_header(json: &serde_json::Value) -> Option<PlaylistHeader> {
+    let editable = find_key(json, "musicEditablePlaylistDetailHeaderRenderer");
+    let header = find_key(json, "musicResponsiveHeaderRenderer").or_else(|| find_key(json, "musicDetailHeaderRenderer"))?;
+    let title = Some(text(header.get("title"))).filter(|t| !t.is_empty()).map(|t| t.chars().take(150).collect());
+    let description = header.get("description")
+        .map(|d| d.pointer("/musicDescriptionShelfRenderer/description").unwrap_or(d))
+        .map(|d| text(Some(d))).filter(|d| !d.trim().is_empty()).map(|d| d.chars().take(5000).collect());
+    let privacy = editable.and_then(|e| find_key(e, "musicPlaylistEditHeaderRenderer"))
+        .and_then(|e| e.get("privacy")).and_then(|v| v.as_str())
+        .and_then(|p| match p { "PUBLIC" => Some("PUBLIC"), "UNLISTED" => Some("UNLISTED"), "PRIVATE" => Some("PRIVATE"), _ => None });
+    Some(PlaylistHeader { title, description, privacy, owned: editable.is_some() })
+}
+
+/// The follow button on an artist header, when the page was read signed in.
+pub(crate) fn artist_subscribed(json: &serde_json::Value) -> Option<bool> {
+    find_key(json, "subscribeButtonRenderer").and_then(|b| b.get("subscribed")).and_then(|v| v.as_bool())
 }
 
 /// One song list row (playlist, liked songs, channel uploads). Keeps unavailable rows.
@@ -1261,7 +1325,7 @@ fn song_row(row: &serde_json::Value) -> Item {
             art_url, artists, album_id, detail: None, available }
 }
 
-fn text(value: Option<&serde_json::Value>) -> String {
+pub(crate) fn text(value: Option<&serde_json::Value>) -> String {
     let Some(value) = value else { return String::new(); };
     if let Some(text) = value.get("simpleText").and_then(|v| v.as_str()) { return text.into(); }
     value.get("runs").and_then(|v| v.as_array()).map(|runs| runs.iter()
@@ -1292,7 +1356,7 @@ fn result_continuation(json: &serde_json::Value, path: &str) -> Option<String> {
     shelf.and_then(shelf_continuation)
 }
 
-fn find_key<'a>(json: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+pub(crate) fn find_key<'a>(json: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
     match json {
         serde_json::Value::Object(map) => map.get(key).or_else(|| map.values().find_map(|v| find_key(v, key))),
         serde_json::Value::Array(items) => items.iter().find_map(|v| find_key(v, key)),
@@ -1322,6 +1386,65 @@ fn shelf_continuation(shelf: &serde_json::Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn owned_playlist_header_and_row_ids() {
+        let raw = serde_json::json!({
+            "contents": {"twoColumnBrowseResultsRenderer": {
+                "tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [
+                    {"musicEditablePlaylistDetailHeaderRenderer": {
+                        "header": {"musicResponsiveHeaderRenderer": {
+                            "title": {"runs": [{"text": "Road trip"}]},
+                            "description": {"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "Long drives"}]}}}
+                        }},
+                        "editHeader": {"musicPlaylistEditHeaderRenderer": {"privacy": "UNLISTED"}}
+                    }}
+                ]}}}}]
+            ,
+                "secondaryContents": {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {"contents": [
+                    {"musicResponsiveListItemRenderer": {
+                        "flexColumns": [
+                            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}]}}},
+                            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Band"}]}}}
+                        ],
+                        "fixedColumns": [{"musicResponsiveListItemFixedColumnRenderer": {"text": {"runs": [{"text": "3:05"}]}}}],
+                        "playlistItemData": {"videoId": "dQw4w9WgXcQ", "playlistSetVideoId": "56B44F6D10557CC6"}
+                    }}
+                ]}}]}}
+            }}
+        });
+        let page = playlist_page_with_auth(&raw.to_string(), true).unwrap();
+        let header = page.header.unwrap();
+        assert_eq!(header.title.as_deref(), Some("Road trip"));
+        assert_eq!(header.description.as_deref(), Some("Long drives"));
+        assert_eq!(header.privacy, Some("UNLISTED"));
+        assert!(header.owned);
+        assert_eq!(page.set_video_ids, Some(vec!["56B44F6D10557CC6".to_owned()]));
+        assert_eq!(page.items[0].duration_sec, 185);
+        // Anonymous reads never claim ownership or expose row IDs.
+        let anonymous = playlist_page_with_auth(&raw.to_string(), false).unwrap();
+        assert!(anonymous.header.is_none() && anonymous.set_video_ids.is_none());
+    }
+
+    #[test]
+    fn someone_elses_playlist_is_not_owned() {
+        let raw = serde_json::json!({"header": {"musicDetailHeaderRenderer": {"title": {"runs": [{"text": "Hits"}]}}},
+            "contents": {"musicPlaylistShelfRenderer": {"contents": [{"musicResponsiveListItemRenderer": {
+                "flexColumns": [], "playlistItemData": {"videoId": "dQw4w9WgXcQ", "playlistSetVideoId": "AAA"}}}]}}});
+        let page = playlist_page_with_auth(&raw.to_string(), true).unwrap();
+        let header = page.header.unwrap();
+        assert!(!header.owned);
+        assert_eq!(header.privacy, None);
+        assert!(page.set_video_ids.is_none());
+    }
+
+    #[test]
+    fn artist_follow_state() {
+        let page = serde_json::json!({"header": {"musicImmersiveHeaderRenderer": {"subscriptionButton": {
+            "subscribeButtonRenderer": {"subscribed": true, "channelId": "UCabc"}}}}});
+        assert_eq!(artist_subscribed(&page), Some(true));
+        assert_eq!(artist_subscribed(&serde_json::json!({})), None);
+    }
+
     use super::*;
     static LIVE_TEST: Mutex<()> = Mutex::new(());
     #[test]

@@ -514,3 +514,57 @@ with original-image fallback and unchanged host restrictions.
 **Verification:** frontend/Rust regression tests and a public provider image decoded at
 1200 × 1200. No measured visual acceptance, native rapid-switch listening or macOS
 result is implied by those checks.
+
+## 26. The first Phase 4 merge turned cover-art theming on for everyone
+
+**Context:** PR #11 (`phase/4-setup-settings`), merged into `main` before review.
+
+**What the code did:** `App.tsx` ran three separate effects that all wrote `--accent` on
+`document.documentElement`: the setup choice, a Material 3 extraction, and an always-on
+"comprehensive artwork theme". The last one ran whatever the listener picked, so the
+Malice Default and Custom choices were overwritten by the cover a moment later. It also
+set light/dark text colors from the accent's luminance, which turned body text near-black
+on bright covers. AGENTS.md says artwork must never replace the app colors automatically.
+The PR also added an unused 685-line `Settings.tsx` and eight summary documents at the root.
+
+**How it was found:** reading the diff against the phase 3 tag before building Phase 4.
+
+**Fix:** reverted the frontend to phase 3 and rebuilt Phase 4. One hook,
+`useAppPalette`, owns the accent: coral, the listener's color (`customPalette`, text color
+chosen by WCAG contrast), or the cover's palette only when **Cover Art Inspired** is chosen
+(white while nothing plays or while the new cover is being read). The palette reaches the
+UI only through `AppShell`'s CSS variables, as before.
+
+**Regression test:** `tokens.test.ts` (custom accents keep ≥ 4.5:1 text contrast and dark
+picks are lifted); `settings.test.ts` (the scheme defaults to `default`).
+
+## 27. Input checks threw instead of rejecting
+
+**Context:** `core/platform/accountActions.ts`.
+
+**What the code did:** `rateSong`, `editPlaylist` and `deletePlaylist` were arrow functions
+that validated IDs while building the `invoke` arguments, so a bad ID threw synchronously.
+Callers use `.then(…, onError)`, which never sees a synchronous throw: the heart would
+have stayed flipped with no "could not update" message.
+
+**How it was found:** `accountActions.test.ts › refuses bad IDs before calling Rust` failed
+on first run.
+
+**Fix:** every action is an `async` function, so validation failures are rejections.
+
+**Regression test:** the same test.
+
+## 28. Hover colors were hard-coded coral
+
+**Context:** `App.css`, accent buttons and the video progress shimmer.
+
+**What the code did:** `.button-accent:hover` and three other rules used `#ff7a64` /
+`#ff664d` literally. With a custom or cover-art accent, buttons flashed coral on hover.
+
+**How it was found:** grepping for literal accent colors after adding color schemes.
+
+**Fix:** hover uses `var(--accent)` with `filter: brightness(1.1)`; tints use
+`color-mix()` with `var(--accent)`; `--accent-row` is derived from the accent on the shell.
+
+**Regression test:** none automated (visual); checked in browser preview screenshots with
+coral, teal and white accents.

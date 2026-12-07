@@ -5,14 +5,14 @@ import './App.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
 import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
-import { DEFAULT_CACHE_CAP_BYTES, cacheEvict } from './core/platform/cache';
+import { cacheEvict } from './core/platform/cache';
 import { browseMusic } from './core/platform/music';
 import { copyText, musicUrl, openExternal } from './core/platform/links';
 import type { ToolchainStatus } from './core/platform/toolchain';
 import { isTauri } from './core/platform/runtime';
 import { musicTrack, type MusicItem } from './core/music/types';
 import type { Track } from './core/library/types';
-import { CORAL_PALETTE } from './core/theme/tokens';
+import { addToPlaylist, createPlaylist } from './core/platform/accountActions';
 import { usePlayer } from './features/player/usePlayer';
 import { useMusicVideo } from './features/player/useMusicVideo';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
@@ -23,6 +23,7 @@ import { LIKED_SONGS, useAccountLibrary } from './features/library/useAccountLib
 import { useNavigation, type SearchFilter } from './features/navigation/useNavigation';
 import { useHome } from './features/music/useHome';
 import { AppShell } from './views/AppShell';
+import { MiniPlayer } from './views/MiniPlayer';
 import { NowPlaying, type PlayerSheet, type VideoView } from './views/NowPlaying';
 import { TitleBar } from './views/TitleBar';
 import { SideNav } from './views/SideNav';
@@ -38,6 +39,13 @@ import { SearchPage } from './views/pages/SearchPage';
 import { ArtistPage, DiscographyPage } from './views/pages/ArtistPage';
 import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
+import { Setup } from './views/Setup';
+import { AddToPlaylist, PlaylistForm } from './views/PlaylistDialogs';
+import type { MenuEntry } from './views/ContextMenu';
+import { useSettings } from './features/settings/useSettings';
+import { useAppPalette } from './features/theme/useAppPalette';
+import { clearRatings, knownRating, seedLiked, useRating, useToggleLike } from './features/account/likes';
+import { useCompactLayout } from './features/navigation/useCompactLayout';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
@@ -74,9 +82,15 @@ export default function App() {
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [settings, changeSettings] = useSettings();
+  const compact = useCompactLayout();
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const [dialog, setDialog] = useState<
+    | { kind: 'create'; songs: string[] }
+    | { kind: 'add'; item: MusicItem; songs: string[] }
+    | null>(null);
   const nav = useNavigation();
   const { route, go } = nav;
-  const palette = CORAL_PALETTE;
   const native = isTauri();
   const account = useYouTubeAccount(native);
   const connected = account.phase === 'connected';
@@ -87,6 +101,26 @@ export default function App() {
   const [swap, setSwap] = useState<{ original: Track; videoTrackId: string } | null>(null);
   const song = swap && snapshot.track?.id === swap.videoTrackId ? swap.original : snapshot.track;
   const musicVideo = useMusicVideo(song, videoMode && native);
+  // Only the explicit Cover Art Inspired scheme follows the cover; the others stay fixed.
+  const palette = useAppPalette(settings.colorScheme, settings.customAccent, song?.artUrl ?? null);
+  const rating = useRating(song?.source === 'youtube' ? song.id : null, connected);
+  const { reload: reloadLibrary } = library;
+  const reloadLiked = useCallback(() => reloadLibrary('songs'), [reloadLibrary]);
+  const toggleLike = useToggleLike(setNotice, reloadLiked);
+
+  // Liked Songs seeds which songs show as liked; a sign-out forgets them all.
+  const likedItems = library.sections.songs.items;
+  useEffect(() => {
+    if (!connected) { clearRatings(); return; }
+    seedLiked(likedItems.filter((item) => item.kind === 'song').map((item) => item.id));
+  }, [connected, likedItems]);
+
+  useEffect(() => { player.setPlaybackRate(settings.playbackRate); }, [player, settings.playbackRate]);
+  useEffect(() => {
+    document.documentElement.dataset.motion = settings.motion;
+    return () => { delete document.documentElement.dataset.motion; };
+  }, [settings.motion]);
+  useEffect(() => { visualizerRef.current?.setAccent(palette.accent); }, [palette.accent]);
   // The stream URL alone is no promise of a picture. Only switch to the video's own audio
   // once a frame has decoded, so a stalled video never leaves its sound over black.
   const [videoShown, setVideoShown] = useState<string | null>(null);
@@ -115,11 +149,12 @@ export default function App() {
     }
   }, [musicVideo.status, musicVideo.videoId, pictureUp, player, snapshot.track, song?.id, swap, videoMode]);
 
-  // Searching or opening a page leaves theater and full screen.
+  // Searching or opening a page leaves theater and full screen (and the compact player sheet).
   const routeRef = useRef(route);
   useEffect(() => {
     if (routeRef.current === route) return;
     routeRef.current = route;
+    setPlayerOpen(false);
     setVideoView((view) => {
       if (view !== 'inline') void setFullscreenWindow(false).catch(() => undefined);
       return 'inline';
@@ -209,10 +244,10 @@ export default function App() {
     evictedTrackRef.current = snapshot.track.id;
 
     const keep = keepPathsForTrack(snapshot.track);
-    void cacheEvict(DEFAULT_CACHE_CAP_BYTES, keep).catch((error) => {
+    void cacheEvict(settings.cacheMb * 1024 * 1024, keep).catch((error) => {
       note(`cache evict failed: ${String(error)}`);
     });
-  }, [note, snapshot.state, snapshot.track]);
+  }, [note, settings.cacheMb, snapshot.state, snapshot.track]);
 
   const resolveYouTube = useCallback(async (target: string) => {
     target = target.trim();
@@ -367,7 +402,24 @@ export default function App() {
     else if (canPlay && item.available) playItems([item], 0);
   }, [canPlay, go, playItems]);
 
-  const openMenu = useCallback((event: MouseEvent, item: MusicItem, context?: MusicItem[]) => {
+  const libraryChanged = useCallback(() => {
+    reloadLibrary('playlists');
+    reloadLibrary('songs');
+  }, [reloadLibrary]);
+
+  /** Songs a menu action applies to: the song itself, or every playable song in a collection. */
+  const songIdsOf = useCallback(async (item: MusicItem) => (await tracksOf(item))
+    .filter((entry) => entry.kind === 'song' && entry.available && /^[\w-]{11}$/u.test(entry.id)).map((entry) => entry.id)
+    .slice(0, 200), [tracksOf]);
+
+  const openAddToPlaylist = useCallback((item: MusicItem) => {
+    songIdsOf(item).then((songs) => {
+      if (!songs.length) { setNotice('Nothing to add'); return; }
+      setDialog({ kind: 'add', item, songs });
+    }, () => setNotice('Music unavailable'));
+  }, [songIdsOf]);
+
+  const openMenu = useCallback((event: MouseEvent, item: MusicItem, context?: MusicItem[], extra?: MenuEntry[]) => {
     event.preventDefault();
     event.stopPropagation();
     const target = event.currentTarget as HTMLElement;
@@ -382,6 +434,15 @@ export default function App() {
         { label: 'Play next', icon: 'queue-next', disabled: !playable, onSelect: () => enqueue(item, 'next') },
         { label: 'Add to queue', icon: 'queue', disabled: !playable, onSelect: () => enqueue(item, 'end') },
       ]);
+      if (connected && item.available) {
+        const liked = knownRating(item.id) === 'like';
+        groups.push([
+          { label: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', icon: liked ? 'heart-filled' : 'heart',
+            onSelect: () => toggleLike(item.id, !liked) },
+          { label: 'Add to playlist', icon: 'playlist-add', onSelect: () => openAddToPlaylist(item) },
+          ...(extra ?? []),
+        ]);
+      }
       const artists = (item.artists ?? []).slice(0, 4);
       groups.push([
         ...artists.map((artist) => ({
@@ -403,7 +464,10 @@ export default function App() {
           : { label: 'Play next', icon: 'queue-next', disabled: !playable, onSelect: () => enqueue(item, 'next') },
         { label: 'Add to queue', icon: 'queue', disabled: !playable, onSelect: () => enqueue(item, 'end') },
       ]);
-      groups.push([{ label: item.kind === 'album' ? 'Go to album' : 'Open playlist', icon: item.kind === 'album' ? 'album' : 'list', onSelect: () => openItem(item) }]);
+      groups.push([
+        { label: item.kind === 'album' ? 'Go to album' : 'Open playlist', icon: item.kind === 'album' ? 'album' : 'list', onSelect: () => openItem(item) },
+        ...(connected ? [{ label: 'Add to playlist', icon: 'playlist-add' as const, onSelect: () => openAddToPlaylist(item) }] : []),
+      ]);
     }
     if (link) {
       groups.push([
@@ -415,12 +479,13 @@ export default function App() {
       x: fromButton ? rect.right - 4 : event.clientX, y: fromButton ? rect.bottom + 4 : event.clientY,
       label: item.title, groups,
     });
-  }, [canPlay, enqueue, openItem, playCollection, playItems]);
+  }, [canPlay, connected, enqueue, openAddToPlaylist, openItem, playCollection, playItems, toggleLike]);
 
   const currentId = song?.id.startsWith('yt:') ? song.id.slice(3) : null;
   const actions: MusicActions = {
     canPlay, currentId, playing: snapshot.state === 'playing',
     playItems, playCollection, enqueue, open: openItem, menu: openMenu,
+    connected, notify: setNotice, libraryChanged, newPlaylist: (songs = []) => setDialog({ kind: 'create', songs }),
   };
 
   const submitSearch = () => {
@@ -459,10 +524,15 @@ export default function App() {
         return <DiscographyPage key={route.id} id={route.id} title={route.title} initial={route.releases}
           onBack={() => go({ name: 'artist', id: route.id, title: route.title })} />;
       case 'collection':
-        return <CollectionPage key={route.item.id} item={route.item} />;
+        return <CollectionPage key={route.item.id} item={route.item}
+          inLibrary={library.sections.playlists.loaded
+            ? library.sections.playlists.items.some((entry) => entry.id.replace(/^VL/u, '') === route.item.id.replace(/^VL/u, ''))
+            : null}
+          onDeleted={() => go({ name: 'library', tab: 'playlists' })} />;
       case 'settings':
         return <SettingsPage phase={account.phase} profile={account.profile} busy={account.busy} nativeAvailable={native}
           onConnect={() => void account.connect()} onDisconnect={() => void account.disconnect()}
+          settings={settings} onChange={changeSettings} onRunSetup={() => changeSettings({ setupDone: false })}
           audio={<>
             <VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />
             <EqPanel gains={eq} onChange={updateBand} />
@@ -492,11 +562,72 @@ export default function App() {
   // Liked Songs leads the sidebar playlists; the account list may also include it.
   const playlists = connected ? [LIKED_SONGS, ...library.sections.playlists.items.filter((item) => item.id !== 'LM')] : [];
 
+  if (!settings.setupDone) {
+    return (
+      <Setup settings={settings} onChange={changeSettings} palette={palette} account={account} nativeAvailable={native}
+        onConnect={() => void account.connect()} onDone={() => changeSettings({ setupDone: true })} />
+    );
+  }
+
+  const createAndAdd = async (fields: { title: string; description: string; privacy: 'PUBLIC' | 'UNLISTED' | 'PRIVATE' }, songs: string[]) => {
+    const id = await createPlaylist(fields.title, fields.description, fields.privacy, songs);
+    setDialog(null);
+    setNotice(songs.length ? `Added to ${fields.title}` : 'Playlist created');
+    libraryChanged();
+    go({ name: 'collection', item: {
+      id, kind: 'playlist', title: fields.title, artist: account.profile?.name ?? '', album: null,
+      durationSec: 0, artUrl: null, available: true,
+    } });
+  };
+
+  const dialogs = dialog?.kind === 'create' ? (
+    <PlaylistForm mode="create" onCancel={() => setDialog(null)} onSave={(fields) => createAndAdd(fields, dialog.songs)} />
+  ) : dialog?.kind === 'add' ? (
+    <AddToPlaylist songTitle={dialog.item.title} playlists={library.sections.playlists.items}
+      loading={library.sections.playlists.busy} onClose={() => setDialog(null)}
+      onNew={() => setDialog({ kind: 'create', songs: dialog.songs })}
+      onPick={async (playlist) => {
+        const added = await addToPlaylist(playlist.id, dialog.songs);
+        setDialog(null);
+        setNotice(added === 0 ? `Already in ${playlist.title}` : `Added to ${playlist.title}`);
+        libraryChanged();
+      }} />
+  ) : null;
+
+  const nowPlaying = (
+    <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
+      onSeek={(seconds) => player.seek(seconds)}
+      onVolume={(value) => { player.setVolume(value); setVolume(value); }}
+      onPrevious={() => void player.previous()} onNext={() => void player.next()}
+      onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)}
+      collapsed={compact ? false : playerCollapsed}
+      onCollapse={compact ? () => setPlayerOpen(false)
+        : (value) => { store('malice.player.collapsed', value); setPlayerCollapsed(value); }}
+      sheet={sheet} onSheet={setSheet}
+      video={musicVideo} song={song} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
+      videoView={videoView} onVideoView={setVideoView}
+      onVideoReady={setVideoShown}
+      onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
+      onJump={(index) => void player.playQueue(snapshot.queue, index)}
+      liked={connected ? rating === 'like' : null}
+      onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined}
+      playbackRate={settings.playbackRate} onPlaybackRate={(playbackRate) => changeSettings({ playbackRate })} />
+  );
+
   return (
     <MusicContext.Provider value={actions}>
       <AppShell palette={palette} navExpanded={navExpanded} playerCollapsed={playerCollapsed}
+        compact={compact} playerOpen={playerOpen}
+        miniPlayer={compact ? (
+          <MiniPlayer track={snapshot.track} playing={snapshot.state === 'playing' || snapshot.state === 'loading'}
+            progress={snapshot.durationSec > 0 ? snapshot.positionSec / snapshot.durationSec : 0}
+            onTogglePlay={togglePlay} onNext={() => void player.next()} onOpen={() => setPlayerOpen(true)}
+            liked={connected ? rating === 'like' : null}
+            onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined} />
+        ) : null}
         nav={
-          <SideNav expanded={navExpanded} connected={connected} route={route} playlists={playlists}
+          <SideNav expanded={compact ? false : navExpanded} compact={compact} connected={connected} route={route} playlists={playlists}
+            onNewPlaylist={connected ? () => setDialog({ kind: 'create', songs: [] }) : undefined}
             onToggle={() => setNavExpanded((value) => { store('malice.nav.expanded', !value); return !value; })}
             onOpenPlaylist={(item) => go({ name: 'collection', item })}
             onNavigate={(target) => go(target === 'library' ? { name: 'library', tab: 'playlists' } : { name: target })} />
@@ -515,23 +646,10 @@ export default function App() {
                 onDisconnect={() => void account.disconnect()} />
             } />
         }
-        player={
-          <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
-            onSeek={(seconds) => player.seek(seconds)}
-            onVolume={(value) => { player.setVolume(value); setVolume(value); }}
-            onPrevious={() => void player.previous()} onNext={() => void player.next()}
-            onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)}
-            collapsed={playerCollapsed}
-            onCollapse={(value) => { store('malice.player.collapsed', value); setPlayerCollapsed(value); }}
-            sheet={sheet} onSheet={setSheet}
-            video={musicVideo} song={song} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
-            videoView={videoView} onVideoView={setVideoView}
-            onVideoReady={setVideoShown}
-            onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
-            onJump={(index) => void player.playQueue(snapshot.queue, index)} />
-        }
+        player={nowPlaying}
         overlay={<>
           <ContextMenu request={menu} onClose={() => setMenu(null)} />
+          {dialogs}
           <div className="notice" role="status" aria-live="polite" data-visible={notice ? true : undefined}>{notice}</div>
         </>}>
         {page}

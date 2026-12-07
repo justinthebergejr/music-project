@@ -7,6 +7,7 @@ import {
   TrackList, countLabel, subtitleFor, totalDuration, type Layout,
 } from '../media';
 import { useMusic } from '../MusicContext';
+import { Icon } from '../Icon';
 import { SignInPrompt } from './SignInPrompt';
 
 type Sort = 'recent' | 'name';
@@ -44,7 +45,10 @@ export function LibraryPage({ tab, onTab, sections, onMore, onRetry, connected, 
   const songs = tab === 'songs';
   return (
     <div className="page">
-      <header className="page-header"><h1>Your Library</h1></header>
+      <header className="page-header">
+        <h1>Your Library</h1>
+        <button type="button" className="button-tonal" onClick={() => music.newPlaylist()}><Icon name="plus" />New playlist</button>
+      </header>
       <div className="library-toolbar">
         <Segmented label="Library" value={tab} onChange={(value) => { setFilter(''); onTab(value); }} options={[
           { value: 'playlists', label: 'Playlists', count: count('playlists') },

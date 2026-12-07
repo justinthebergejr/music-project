@@ -38,14 +38,25 @@ Primary control tokens live on the shared shell:
 - These are shared app colors, independent of which album is playing. Missing artwork
   must not turn the app silver; do not automatically replace coral with cover colors.
 
-## Retained artwork-theme infrastructure (inactive)
+## Color schemes (Settings → Appearance, and first-run setup)
 
-Material 3 utilities and tests remain for a possible future opt-in theme mode.
-There is currently no theme-mode switch and the app does not run palette extraction.
-Do not enable it without an explicit product decision. The retained pipeline uses
-Google's `@material/material-color-utilities`, samples 64×64 artwork pixels, quantizes with Celebi,
-selects a source with Score, and derives dark Tonal Spot roles. Empty, pending, failed,
-transparent, or near-monochrome artwork stays silver. Source changes cannot apply
+- **Malice Default**: the coral tokens above. The default for new installs.
+- **Custom Color**: one listener-picked accent. `customPalette()` lifts picks too dark to
+  see on the window and chooses dark or white text on the accent by WCAG contrast.
+- **Cover Art Inspired**: an explicit opt-in. The accent follows the playing cover
+  (Material 3 Fidelity, so the cover's own hue survives); **white** while nothing plays or
+  while a new cover is still being read, never the previous song's colors.
+
+Only `features/theme/useAppPalette.ts` picks the accent, and only `AppShell` (and the
+setup screen) write it as CSS variables. Surfaces, text and hairlines never change with
+the scheme. Hover states use `var(--accent)` with a brightness filter, never a literal coral.
+
+## Artwork palette pipeline
+
+The pipeline uses Google's `@material/material-color-utilities`, samples 64×64 artwork pixels, quantizes with Celebi,
+selects a source with Score, and derives dark roles (Tonal Spot for `paletteFromPixels`,
+Fidelity for the Cover Art Inspired scheme). Near-monochrome artwork gives silver;
+missing, pending or unreadable artwork gives white under Cover Art Inspired. Source changes cannot apply
 stale colors from a prior track. The contrast between primary and on-primary is tested.
 
 Palette extraction is separate from display: Tauri supplies bounded, allowlisted
@@ -93,7 +104,7 @@ failure of audio playback or artwork display.
 - [ ] Uses the shared warm-gray/coral tokens; no independent per-feature palette.
 - [ ] One label per module; no explanatory paragraphs or roadmap narration.
 - [ ] Idle/loading/error/empty states are quiet and functional.
-- [ ] Greeting matches local time; artwork changes do not replace the coral app accent.
+- [ ] Greeting matches local time; artwork changes the accent only under Cover Art Inspired.
 - [ ] Metadata, playback, seeking, EQ, and diagnostics still function.
 - [ ] Keyboard navigation, resize behavior, and contrast checked.
 - [ ] Windows and macOS results recorded honestly.

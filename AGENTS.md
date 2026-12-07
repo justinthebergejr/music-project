@@ -6,10 +6,11 @@
 - Keep visible UI copy functional: short labels, one heading per module, no taglines,
   roadmap narration, explanatory card paragraphs, or fabricated data. The requested
   “Good morning / afternoon / evening” greeting is intentional, not filler to remove.
-- Reuse `src/App.css` tokens and the shared shell. Primary accents come from the
-  shared coral palette; artwork must not replace the app's colors automatically.
-  Material 3 extraction remains available as inactive infrastructure, not the current
-  default. Do not invent independently themed feature panels.
+- Reuse `src/App.css` tokens and the shared shell. The accent comes from the listener's
+  color scheme (Settings → Appearance): Malice Default (coral), Custom Color, or Cover Art
+  Inspired. Artwork must never replace the app's colors unless Cover Art Inspired is the
+  explicit choice, and then only through `useAppPalette` → `AppShell` CSS variables.
+  Never write `--accent` from anywhere else. Do not invent independently themed feature panels.
 - Preserve the single player/audio graph and independent canvas animation loop.
   Any future optional theme extraction belongs outside the audio animation loop.
 - Windows and macOS have equal priority. Local-file enhancements are lower priority

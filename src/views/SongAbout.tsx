@@ -7,6 +7,7 @@ import { useArtist } from '../features/music/useArtist';
 import { Icon } from './Icon';
 import { Artwork, ArtistNames, albumItem, artistItem } from './media';
 import { useMusic } from './MusicContext';
+import { useFollow } from '../features/account/follows';
 
 /** Song details, the next song, and the lead artist. Only facts the sources give. */
 export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
@@ -20,6 +21,8 @@ export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
   const lead = song?.artists?.[0] ?? null;
   const artist = useArtist(lead?.id && /^UC[\w-]{1,62}$/u.test(lead.id) ? lead.id : null);
   const [expanded, setExpanded] = useState(false);
+  const follow = useFollow(artist.data?.kind === 'artist' && music.connected ? artist.data.id : null,
+    artist.data?.subscribed ?? null, music.notify);
   if (!song) return <p className="view-status">Nothing playing</p>;
   const writers = lyrics.status === 'ready' ? lyrics.lyrics.writers : [];
   const bio = artist.data?.description?.trim() ?? '';
@@ -67,11 +70,15 @@ export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
               <div className="about-artist-row">
                 <Artwork url={artist.data?.artUrl ?? null} round icon="artist" />
                 <span className="title-stack">
-                  <span className="row-title">{artist.data?.name ?? lead.name}</span>
+                  <button type="button" className="row-title inline-link" onClick={() => music.open(artistItem(lead))}>
+                    {artist.data?.name ?? lead.name}</button>
                   {artist.data?.subscribers && <span className="row-subtitle">{
                     /^[\d.,]+[KMB]?$/u.test(artist.data.subscribers) ? `${artist.data.subscribers} subscribers` : artist.data.subscribers}</span>}
                 </span>
-                <button type="button" className="about-open" onClick={() => music.open(artistItem(lead))}>View</button>
+                {follow.following !== null
+                  ? <button type="button" className="about-open" aria-pressed={follow.following} disabled={follow.busy}
+                    onClick={() => follow.toggle(artist.data?.name ?? lead.name)}>{follow.following ? 'Following' : 'Follow'}</button>
+                  : <button type="button" className="about-open" onClick={() => music.open(artistItem(lead))}>View</button>}
               </div>
             </div>
             {artist.busy && !artist.data && <div className="lyrics-skeleton about-skeleton" role="status" aria-label="Loading artist"><span /><span /><span /></div>}
