@@ -115,3 +115,13 @@ Checks: `tsc`, `eslint` clean; vitest 124 passed; cargo test 100 passed / 9 igno
 Still not run natively. The macOS video and sync fixes are reasoned from logs and WebKit
 bugs, so they need the owner's hands-on check. If a video still fails, run
 `~/Documents/malice-mac.command dev` and send the `[stream]` / `[video]` lines.
+
+## Round 3: macOS stream refusals (resolved)
+
+Every song had fallen back to a full yt-dlp download (10–21 s). Root causes, in
+`llm-log.md` #32–#36: yt-dlp picked the TV client when a JS runtime is installed (URLs
+refused our range downloads), and the fast path stamped a web PO token onto app-client URLs.
+Lookups now prefer visionOS, and app clients carry no web token. Owner's macOS log after the
+fix: songs `via fast, playable after` 300–600 ms; music videos 1080p in ~0.5 s. The yt-dlp
+pipe (`stream::start_piped`) stays as the fallback. Videos at least 1000 px tall (cinematic
+1920×1038 crops) count as HD, so they no longer wait for yt-dlp.

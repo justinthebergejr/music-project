@@ -204,7 +204,7 @@ async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'a
           ua: userAgentFor(client),
         };
         const height = format.height ?? 0;
-        if (height >= 1080) return candidate;
+        if (height >= 1000) return candidate; // 1920×1038 crops are full HD
         if (height > fallbackHeight) {
           fallbackVideo = candidate;
           fallbackHeight = height;

@@ -27,6 +27,8 @@ use tauri::{Emitter, Manager, State};
 /// The library document is small. A larger value is either corruption or a caller
 /// trying to make the app allocate without bound.
 const MAX_LIBRARY_BYTES: u64 = 16 * 1024 * 1024;
+/// A music video at least this tall is taken at once; shorter ones wait briefly for better.
+const HD_HEIGHT: u32 = 1000;
 
 struct AppState {
     media: MediaServer,
@@ -241,7 +243,8 @@ async fn video_stream(app: tauri::AppHandle, state: State<'_, AppState>, video_i
             };
             let Ok((via, found)) = rx.recv_timeout(wait) else { break };
             match found {
-                Ok((info, height)) if height >= 1080 => { best = Some((info, height, via)); break; }
+                // Cinematic crops (1920×1038 and the like) count as full HD.
+                Ok((info, height)) if height >= HD_HEIGHT => { best = Some((info, height, via)); break; }
                 Ok((info, height)) => {
                     eprintln!("[video] {video_id} {via} only {height}p");
                     if best.as_ref().is_none_or(|(_, h, _)| height > *h) { best = Some((info, height, via)); }
