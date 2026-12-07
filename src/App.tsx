@@ -168,7 +168,25 @@ export default function App() {
 
 
   // Handle setup completion
-  
+  const handleSetupComplete = useCallback((state: SetupState) => {
+    localStorage.setItem('malice:setup-complete', 'true');
+    localStorage.setItem('malice:color-scheme', state.colorScheme);
+    if (state.customColor) {
+      localStorage.setItem('malice:custom-color', state.customColor);
+    }
+    
+    // Apply color scheme immediately
+    const root = document.documentElement;
+    if (state.colorScheme === 'custom' && state.customColor) {
+      root.style.setProperty('--accent', state.customColor);
+    } else {
+      root.style.setProperty('--accent', '#FF664D');
+      root.style.setProperty('--on-accent', '#20120E');
+      root.style.setProperty('--accent-soft', '#49302F');
+    }
+    
+    setSetupComplete(true);
+  }, []);
 
   // Apply color scheme from setup
   useEffect(() => {
@@ -214,14 +232,6 @@ export default function App() {
   }, [snapshot.track?.artUrl, setupComplete]);
 
   // Handle setup completion with color scheme storage
-  const handleSetupComplete = useCallback((state: SetupState) => {
-    localStorage.setItem('malice:setup-complete', 'true');
-    localStorage.setItem('malice:color-scheme', state.colorScheme);
-    if (state.customColor) {
-      localStorage.setItem('malice:custom-color', state.customColor);
-    }
-    setSetupComplete(true);
-  }, []);
 
 
 
