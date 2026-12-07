@@ -190,7 +190,25 @@ fn sweep_lookups(cache_dir: &Path) {
     }
 }
 
+/// yt-dlp's player clients, tried in order. visionOS needs no JavaScript challenge, answers
+/// in about 2 s, and its URLs accept our own range downloads. With a JS runtime installed
+/// (seen on macOS) yt-dlp's default picks the TV client instead: slower to extract, and its
+/// URLs refused our downloads with 403, forcing the slow piped fallback on every song.
+const LOOKUP_CLIENTS: &[Option<&str>] = &[Some("youtube:player_client=visionos"), None];
+
 fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str, keep_info: bool) -> Result<crate::stream::StreamInfo, String> {
+    let mut last = String::from("yt-dlp stream lookup failed");
+    for client in LOOKUP_CLIENTS {
+        match stream_lookup_with(bin, video_id, cache_dir, format, keep_info, *client) {
+            Ok(info) => return Ok(info),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+fn stream_lookup_with(bin: &Path, video_id: &str, cache_dir: &Path, format: &str, keep_info: bool,
+    client: Option<&str>) -> Result<crate::stream::StreamInfo, String> {
     if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         return Err("invalid video id".into());
     }
@@ -210,8 +228,8 @@ fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str, kee
         "--socket-timeout".into(), "15".into(),
         "-f".into(), format.into(),
         "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers,format_id})j".into(),
-        "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
-    ]).collect();
+    ]).chain(client.into_iter().flat_map(|c| ["--extractor-args".to_owned(), c.to_owned()]))
+      .chain(["--".to_owned(), format!("https://www.youtube.com/watch?v={video_id}")]).collect();
     let mut command = Command::new(bin);
     command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]

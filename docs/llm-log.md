@@ -664,3 +664,22 @@ that a URL is fetched by the client it was issued to: the owner's macOS log show
 for app/TV clients; the webview UA only for web clients.
 
 **Regression test:** none automated (needs live URLs); the 403 log line names the client.
+
+## 35. yt-dlp picked the TV client on macOS, whose URLs refuse direct downloads
+
+**Context:** `sidecar.rs::stream_lookup`, after #32–#34 did not stop the 403s.
+
+**What the code did:** left the player client to yt-dlp. With a JavaScript runtime installed
+(the owner's Mac), yt-dlp's default is the TV client: its lookups solve a JS challenge
+(slower) and its URLs answered our range requests with 403 (`client TVHTML5`). Without a
+runtime (the Linux container) yt-dlp picks visionOS, whose URLs work.
+
+**How it was found:** reproduced in the container: forced clients compared for lookup time
+and direct range downloads (visionOS: ~2 s lookup, 206 on both ranges; with Malice's own
+`stream_info` + `stream::start`, playable after 3.4 s).
+
+**Fix:** lookups ask for `player_client=visionos` first and fall back to yt-dlp's default.
+#33 (IP family) and #34 (client UA) are kept as correct but were not the cause.
+
+**Regression test:** `stream::tests::live_lookup_then_direct_stream` (ignored; needs yt-dlp
+at `MALICE_YTDLP` and network).

@@ -624,6 +624,21 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "network: needs yt-dlp at MALICE_YTDLP"]
+    fn live_lookup_then_direct_stream() {
+        let bin = PathBuf::from(std::env::var("MALICE_YTDLP").expect("MALICE_YTDLP"));
+        let dir = temp("lookup");
+        let started = Instant::now();
+        let info = crate::sidecar::stream_info(&bin, "dQw4w9WgXcQ", &dir).unwrap();
+        eprintln!("lookup {:?}", started.elapsed());
+        let growing = start(&info, &dir, "dQw4w9WgXcQ").unwrap();
+        eprintln!("playable after {:?}", started.elapsed());
+        let mut all = Vec::new();
+        growing.reader(0, growing.total).unwrap().read_to_end(&mut all).unwrap();
+        assert_eq!(all.len() as u64, growing.total);
+    }
+
+    #[test]
     fn signed_urls_are_not_printed() {
         let info = StreamInfo { url: "https://rr1.googlevideo.com/?sig=SECRET".into(), ext: "m4a".into(),
             headers: vec![], size: Some(5), format_id: None };
