@@ -141,3 +141,17 @@ pipe (`stream::start_piped`) stays as the fallback. Videos at least 1000 px tall
 | Blue/purple accents on covers without blue | The vivid accent only comes from a color with real chroma (≥ 18) that covers ≥ 4% of the cover and isn't near black/white; chroma is lifted in proportion instead of forced to 52. Grey covers stay silver. |
 
 Checks: `tsc`, `eslint` clean; vitest 128 passed; cargo test 103 passed / 10 ignored.
+
+## Round 5: two-card player column
+
+The right column is now two cards in the bento style. The **player card** holds the
+cover, title, Like and "…", scrubber, transport and volume; the artwork/music-video toggle
+moved next to the volume. The **context card** under it has a segmented tab bar (Queue,
+Lyrics, Info, with labels) and the open view in its own scroll container with a 14px fade
+under the tabs. Opening a tab folds the player card to a header (the cover morphs into the
+thumbnail) so the context card gets the room; the open tab or the chevron folds it back.
+While a music video plays the player card keeps its picture. Queue starts at Up next, with
+a count and Clear (`PlayerController.clearUpcoming`). Info drops title, artist, length and
+the up-next preview; it shows album, release year (from the artist's releases), plays,
+writers, audio and lyrics source, and About the artist. Lyrics no longer stack over Queue or
+Info: the tabs are one view at a time.

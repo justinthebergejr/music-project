@@ -653,6 +653,7 @@ export default function App() {
       onVideoReady={setVideoShown}
       onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
       onJump={(index) => void player.playQueue(snapshot.queue, index)}
+      onClearQueue={() => player.clearUpcoming()}
       liked={connected ? rating === 'like' : null}
       onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined}
       onAddToPlaylist={connected && song?.source === 'youtube' ? () => {

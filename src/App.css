@@ -790,9 +790,8 @@ h1, h2, h3, p { margin: 0; }
   grid-row: 2;
   min-width: 0;
   min-height: 0;
+  /* The column holds two cards (player, then Queue / Lyrics / Info); it has no surface itself. */
   overflow: hidden;
-  border-radius: var(--radius-panel);
-  background: var(--bg);
 }
 /*
  * Each player layout keeps its final width and is pinned to the right edge, so while the
@@ -805,15 +804,97 @@ h1, h2, h3, p { margin: 0; }
   bottom: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--gap);
   width: var(--player-w);
+  min-height: 0;
+  overflow: hidden;
+  animation: player-in 240ms ease both;
+}
+.now-playing.now-playing-mini { width: var(--mini-w); border-radius: var(--radius-panel); background: var(--bg); }
+/*
+ * Top card: cover, title, scrubber, transport and volume. It takes the column's height
+ * while the context card is folded to its tab bar, and scrolls on its own if a short
+ * window can't fit it.
+ */
+.np-player {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
+  border-radius: var(--radius-panel);
+  background: var(--bg);
   isolation: isolate;
-  animation: player-in 240ms ease both;
+  /* Containing block for the fixed backdrop, so it covers this card and doesn't scroll. */
+  transform: translateZ(0);
 }
-.now-playing.now-playing-mini { width: var(--mini-w); overflow: hidden; }
+.now-playing[data-sheet]:not([data-sheet='none']) .np-player { flex: 0 1 auto; }
+/* Folded context card: the cover and controls sit centered in the tall player card. */
+.now-playing[data-sheet='none'] .np-hero { margin-top: auto; }
+.now-playing[data-sheet='none'] .np-body { margin-bottom: auto; }
+.now-playing[data-compact] .np-player { flex: none; }
+/* Bottom card: a tab bar, and the open view under it in its own scroll container. */
+.np-context {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.np-context[data-open] { flex: 1 1 0; min-height: 200px; }
+.np-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin: 8px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #0d0b0b8c;
+}
+.np-tabs [role='tab'] {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  color: #cfc7c3;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.np-tabs [role='tab'] .icon { width: 17px; height: 17px; flex: none; }
+.np-tabs [role='tab']:hover:not(:disabled) { background: #ffffff0d; color: var(--text); }
+.np-tabs [role='tab'][aria-selected='true'] { color: var(--text); background: #3a3331; font-weight: 600; }
+.np-tabs [role='tab'][aria-selected='true'] .icon { color: var(--accent); }
+.np-tabs [role='tab']:disabled { color: var(--faint); }
+.np-tabs .np-tabs-close { flex: none; width: 32px; height: 32px; color: var(--muted); }
+.np-tabs .np-tabs-close:hover:not(:disabled) { color: var(--text); background: #ffffff0d; }
+.np-context-body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  /* Content scrolling up under the tab bar fades out over 14px instead of being cut. */
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+}
+/* The lyrics scroll themselves (and fade both edges), so their container doesn't. */
+.np-context-body[data-view='lyrics'] { overflow: hidden; -webkit-mask-image: none; mask-image: none; }
 @keyframes player-in { from { opacity: 0; } }
 .np-backdrop { position: fixed; pointer-events: none; inset: 0; z-index: -1; overflow: hidden; }
 .now-playing { transform: translateZ(0); }
@@ -1120,16 +1201,23 @@ h1, h2, h3, p { margin: 0; }
   white-space: nowrap;
 }
 .np-queue {
-  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px 18px;
-  border-top: 1px solid var(--hairline);
-  background: #14101099;
+  padding: 8px 8px 16px;
 }
-.np-queue[hidden] { display: none; }
-.np-queue-header { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
+.np-queue-header { display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding-right: 2px; }
+.queue-clear {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+.queue-clear:hover:not(:disabled) { color: var(--text); background: #ffffff0d; }
 .queue-section { display: flex; flex-direction: column; gap: 6px; }
 .queue-section + .queue-section { margin-top: 8px; }
 .queue-heading {
@@ -1221,10 +1309,10 @@ h1, h2, h3, p { margin: 0; }
 .volume-row > .icon { width: 20px; height: 20px; }
 .volume-row .ghost-icon { width: 26px; height: 26px; color: #d8d1cd; }
 .volume-slider { flex: 1; margin: 0; }
-.np-tools { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
-.np-tools button { display: grid; place-items: center; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 10px; color: #ddd5d1; }
-.np-tools .icon { width: 21px; height: 21px; }
-.np-tools button[aria-pressed='true'] { color: var(--accent); background: var(--accent-row); }
+/* Artwork / music video sits with the volume: it changes what the player shows, not a panel. */
+.volume-row .np-video-toggle { width: 30px; height: 30px; margin-left: 4px; }
+.volume-row .np-video-toggle .icon { width: 19px; height: 19px; }
+.volume-row .np-video-toggle[aria-pressed='true'] { color: var(--accent); background: var(--accent-row); }
 .playback-error { margin-top: 10px; color: var(--danger); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 
 .now-playing-mini { align-items: center; gap: 12px; padding: 12px 0; }
@@ -1422,14 +1510,8 @@ h1, h2, h3, p { margin: 0; }
 .title-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---- Lyrics ------------------------------------------------------------------- */
-.np-lyrics, .np-about {
-  flex: none;
-  border-top: 1px solid var(--hairline);
-  background: #14101099;
-}
-.np-lyrics[hidden], .np-about[hidden] { display: none; }
-.np-lyrics { height: clamp(300px, 58dvh, 640px); }
-.np-about { padding: 16px 22px 24px; }
+.np-lyrics { height: 100%; }
+.np-about { padding: 8px 14px 20px; }
 
 .lyrics {
   --lit: #fff;
@@ -1691,11 +1773,9 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- Lyrics mode in the side panel: small header, lyrics fill, controls below ----- */
 .np-head { display: none; }
-.now-playing[data-sheet='lyrics'] { overflow: hidden; }
-.now-playing[data-sheet='lyrics'] .np-hero,
-.now-playing[data-sheet='lyrics'] .np-meta { display: none; }
-.now-playing[data-sheet='lyrics'] .np-head {
-  order: 1;
+.now-playing[data-compact] .np-hero,
+.now-playing[data-compact] .np-meta { display: none; }
+.now-playing[data-compact] .np-head {
   display: grid;
   grid-template-columns: 60px minmax(0, 1fr) auto auto;
   align-items: center;
@@ -1714,19 +1794,7 @@ h1, h2, h3, p { margin: 0; }
 .np-head .row-title { font-family: var(--heading); font-size: 18px; font-weight: 800; color: #fff; }
 .np-head .row-title .title-link { display: inline; }
 .np-head .row-subtitle { margin-top: 2px; font-size: 13px; color: #cfc6c2; }
-.now-playing[data-sheet='lyrics'] .np-lyrics {
-  order: 2;
-  flex: 1 1 0;
-  height: auto;
-  min-height: 0;
-  border-top: 0;
-  background: transparent;
-}
-.now-playing[data-sheet='lyrics'] .np-body { order: 3; padding-top: 6px; }
-/* About under the lyrics: the lyrics keep their height (set inline) and the panel scrolls. */
-.now-playing[data-sheet='lyrics'][data-info] { overflow-y: auto; }
-.now-playing[data-sheet='lyrics'] .np-queue { order: 4; flex: none; }
-.now-playing[data-sheet='lyrics'] .np-about { order: 5; }
+.now-playing[data-compact] .np-body { padding-top: 6px; }
 .lyrics[data-variant='panel'] .lyric-line { font-size: 25px; line-height: 1.2; padding: 8px 10px; }
 .lyrics[data-variant='panel'] .lyric-gap[data-state='active'] { font-size: 25px; }
 .lyrics[data-variant='panel'] .lyrics-lines { padding: 22% 10px 50%; }
@@ -1739,9 +1807,8 @@ h1, h2, h3, p { margin: 0; }
 .vt-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .vt-left .like-button { flex: none; width: 36px; height: 36px; }
 .vt-right .ghost-icon[data-active] { color: var(--accent); }
-.np-tools button[data-active],
 .np-actions .ghost-icon[data-active] { color: var(--accent); }
-.now-playing[data-sheet='lyrics'] .volume-row { margin-top: 2px; }
+.now-playing[data-compact] .volume-row { margin-top: 2px; }
 
 .np-lyrics { position: relative; }
 .lyrics-offset {
@@ -2022,10 +2089,12 @@ h1, h2, h3, p { margin: 0; }
   position: fixed;
   inset: 0;
   z-index: 30;
-  border-radius: 0;
+  padding: var(--gap);
+  background: var(--window);
   animation: sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .product-shell[data-layout='compact'] .player-panel[hidden] { display: none; }
+.product-shell[data-layout='compact'] .now-playing { inset: var(--gap); width: auto; }
 .product-shell[data-layout='compact'] .np-collapse .icon { transform: rotate(-90deg); }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
 .mini-player {
@@ -2201,7 +2270,9 @@ h1, h2, h3, p { margin: 0; }
 @keyframes backdrop-in { from { opacity: 0; } }
 .product-shell[data-tinted] .workspace,
 .product-shell[data-tinted] .side-nav,
-.product-shell[data-tinted] .player-panel,
+.product-shell[data-tinted] .np-player,
+.product-shell[data-tinted] .now-playing-mini,
 .product-shell[data-tinted] .mini-player { background: color-mix(in srgb, var(--bg) 62%, transparent); transition: background 400ms ease; }
+.product-shell[data-tinted] .np-context { background: color-mix(in srgb, var(--surface) 72%, transparent); }
 .product-shell[data-tinted] .settings-card,
 .product-shell[data-tinted] .search-box { background: color-mix(in srgb, var(--surface) 70%, transparent); }

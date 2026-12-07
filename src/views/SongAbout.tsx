@@ -1,21 +1,20 @@
 import { useState } from 'react';
 import type { Track } from '../core/library/types';
 import { safeArtworkUrl } from '../core/library/artwork';
-import { formatTime } from '../core/player/formatTime';
 import type { LyricsState } from '../features/lyrics/useLyrics';
 import { useArtist } from '../features/music/useArtist';
-import { Icon } from './Icon';
-import { Artwork, ArtistNames, albumItem, artistItem } from './media';
+import { Artwork, albumItem, artistItem } from './media';
 import { useMusic } from './MusicContext';
 import { useFollow } from '../features/account/follows';
 
-/** Song details, the next song, and the lead artist. Only facts the sources give. */
-export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
+/**
+ * What the player card above doesn't already say: the album and its year, plays, writers,
+ * where the audio and lyrics come from, and the lead artist. Title, artist and length are
+ * in the player; what's next is in the Queue tab. Only facts the sources give.
+ */
+export function SongAbout({ song, lyrics }: {
   song: Track | null;
-  next: Track | null;
-  nextIndex: number;
   lyrics: LyricsState;
-  onJump?: (index: number) => void;
 }) {
   const music = useMusic();
   const lead = song?.artists?.[0] ?? null;
@@ -35,33 +34,26 @@ export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
       ? <button type="button" className="inline-link" onClick={() => music.open(albumItem(song.albumId!, song.album!, song.artist ?? '', song.artUrl))}>{song.album}</button>
       : song.album]);
   }
-  facts.push(['Artist', <ArtistNames key="artist" text={song.artist?.split(' • ')[0] ?? null} links={song.artists} />]);
+  // The artist page lists releases with their year; the song's album is usually among them.
+  const release = song.albumId
+    ? [...(artist.data?.albums ?? []), ...(artist.data?.singles ?? [])].find((item) => item.id === song.albumId) : undefined;
+  if (release?.detail && /^\d{4}$/u.test(release.detail)) facts.push(['Released', release.detail]);
   if (song.plays) facts.push(['Plays', song.plays]);
-  if (song.durationSec > 0) facts.push(['Length', formatTime(song.durationSec)]);
   if (writers.length > 0) facts.push(['Writers', writers.join(', ')]);
+  facts.push(['Source', song.source === 'youtube' ? 'YouTube Music' : 'Local file']);
+  if (lyrics.status === 'ready' && lyrics.lyrics.lines.length > 0) {
+    const sync = lyrics.lyrics.sync === 'word' ? 'word-synced' : lyrics.lyrics.sync === 'line' ? 'line-synced' : 'unsynced';
+    facts.push(['Lyrics', lyrics.lyrics.source ? `${lyrics.lyrics.source}, ${sync}` : sync]);
+  }
 
   return (
     <div className="song-about">
       <section className="about-section" aria-label="Song">
-        <h2 className="queue-heading">Song</h2>
+        <h2 className="queue-heading">Details</h2>
         <dl className="np-card about-facts">
           {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
       </section>
-
-      {next && (
-        <section className="about-section" aria-label="Up next">
-          <h2 className="queue-heading">Up next</h2>
-          <button type="button" className="np-card up-next" onClick={() => onJump?.(nextIndex)}>
-            <Artwork url={next.artUrl} icon="music" />
-            <span className="title-stack">
-              <span className="row-title">{next.title}</span>
-              <span className="row-subtitle">{[next.artist?.split(' • ')[0], next.plays && `${next.plays} plays`].filter(Boolean).join(' · ')}</span>
-            </span>
-            <Icon name="next" />
-          </button>
-        </section>
-      )}
 
       {lead && (
         <section className="about-section" aria-label="About the artist">

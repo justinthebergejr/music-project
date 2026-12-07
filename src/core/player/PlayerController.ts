@@ -297,6 +297,13 @@ export class PlayerController {
     this.emit();
   }
 
+  /** Drop everything after the current track; what has played and the current song stay. */
+  clearUpcoming(): void {
+    if (this.disposed || this.index + 1 >= this.queue.length) return;
+    this.queue = this.queue.slice(0, this.index + 1);
+    this.emit();
+  }
+
   async next(): Promise<void> {
     if (this.disposed || this.queue.length === 0) return;
     const nextIndex = this.pickNextIndex();

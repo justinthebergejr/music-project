@@ -28,6 +28,12 @@ import {
 } from './videoMorph';
 
 export type PlayerSheet = 'none' | 'queue' | 'lyrics' | 'about';
+
+const TABS: { value: Exclude<PlayerSheet, 'none'>; label: string; icon: 'queue' | 'lyrics' | 'info' }[] = [
+  { value: 'queue', label: 'Queue', icon: 'queue' },
+  { value: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
+  { value: 'about', label: 'Info', icon: 'info' },
+];
 export type VideoView = 'inline' | 'theater' | 'fullscreen';
 
 const IDLE_MS = 2200;
@@ -80,7 +86,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
-  liked = null, onLike, onAddToPlaylist, playbackRate = 1, onPlaybackRate,
+  liked = null, onLike, onAddToPlaylist, onClearQueue, playbackRate = 1, onPlaybackRate,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -108,6 +114,8 @@ export function NowPlaying({
   onVideoView?: (view: VideoView) => void;
   onVideoReady?: (url: string) => void;
   onVideoFailed?: (url: string) => void;
+  /** Removes everything up next. */
+  onClearQueue?: () => void;
   /** Opens the add-to-playlist dialog for the current song. */
   onAddToPlaylist?: () => void;
   /** The account's rating of the song; null when unknown or signed out. */
@@ -176,31 +184,19 @@ export function NowPlaying({
 
   // Lyrics are for listening: while a music video plays they are off (its audio is a different edit).
   const lyricsBlocked = videoUrl !== null;
-  // Queue and About can sit under the lyrics: the lyrics keep their size and the panel scrolls.
   const panel = useRef<HTMLDivElement>(null);
-  const lyricsBox = useRef<HTMLDivElement>(null);
-  const [under, setUnder] = useState<{ height: number; queue: boolean; about: boolean } | null>(null);
-  const withLyrics = sheet === 'lyrics' && under !== null && (under.queue || under.about);
-  const queueShown = sheet === 'queue' || (withLyrics && under.queue);
-  const aboutShown = sheet === 'about' || (withLyrics && under.about);
-  /** What to fall back to when the lyrics close with something open under them. */
-  const leftUnder = (): PlayerSheet => (under?.queue ? 'queue' : under?.about ? 'about' : 'none');
   useEffect(() => {
-    if (lyricsBlocked && sheet === 'lyrics') {
-      setUnder(null);
-      onSheet?.(leftUnder());
-    }
-    // leftUnder reads the same state as `under`.
-  }, [lyricsBlocked, sheet, onSheet, under]);
-  useEffect(() => {
-    if (sheet !== 'lyrics' && under !== null) setUnder(null);
-  }, [sheet, under]);
-  // Opening or closing lyrics morphs the panel: the cover flies between the big picture and
-  // the small header thumbnail, and the controls slide to their new place.
+    if (lyricsBlocked && sheet === 'lyrics') onSheet?.('none');
+  }, [lyricsBlocked, sheet, onSheet]);
+  // With a tab open the player card folds to a small header so the context card gets the
+  // room. A playing music video keeps its picture, so the card stays full size then.
+  const compactPlayer = sheet !== 'none' && videoUrl === null;
+  // Folding and unfolding morphs the player card: the cover flies between the big picture
+  // and the header thumbnail, and the controls slide to their new place.
   const morph = useRef<{ art: DOMRect; body: DOMRect } | null>(null);
   const captureMorph = () => {
     const root = panel.current;
-    const art = sheet === 'lyrics' ? root?.querySelector('.np-head .art') : hero.current;
+    const art = compactPlayer ? root?.querySelector('.np-head .art') : hero.current;
     const body = root?.querySelector('.np-body');
     morph.current = art && body ? { art: art.getBoundingClientRect(), body: body.getBoundingClientRect() } : null;
   };
@@ -209,7 +205,7 @@ export function NowPlaying({
     morph.current = null;
     const root = panel.current;
     if (!from || !root || reducedMotion()) return;
-    const art = sheet === 'lyrics' ? root.querySelector<HTMLElement>('.np-head .art') : hero.current;
+    const art = compactPlayer ? root.querySelector<HTMLElement>('.np-head .art') : hero.current;
     const body = root.querySelector<HTMLElement>('.np-body');
     if (!art || !body || typeof art.animate !== 'function') return;
     const to = art.getBoundingClientRect();
@@ -221,39 +217,19 @@ export function NowPlaying({
     }
     const bodyTo = body.getBoundingClientRect();
     body.animate([{ translate: `0 ${from.body.top - bodyTo.top}px` }, { translate: '0 0' }], { duration: 640, easing: SPRING });
-    const incoming = root.querySelector<HTMLElement>(sheet === 'lyrics' ? '.np-lyrics' : '.np-meta');
+    const incoming = root.querySelector<HTMLElement>(compactPlayer ? '.np-context-body' : '.np-meta');
     incoming?.animate([{ opacity: 0, translate: '0 18px' }, { opacity: 1, translate: '0 0' }],
       { duration: 520, delay: 90, easing: SPRING, fill: 'backwards' });
     const text = root.querySelector<HTMLElement>('.np-head .title-stack');
-    if (sheet === 'lyrics') text?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 160, fill: 'backwards' });
-  }, [sheet]);
-  const toggleLyrics = () => {
-    captureMorph();
-    if (sheet === 'lyrics') { onSheet?.(leftUnder()); setUnder(null); return; }
-    onSheet?.('lyrics');
-    // Opening lyrics over the queue or About keeps that panel open below them.
-    if (sheet === 'queue' || sheet === 'about') {
-      setUnder({ height: Math.round((panel.current?.clientHeight ?? 640) * 0.62), queue: sheet === 'queue', about: sheet === 'about' });
-    }
+    if (compactPlayer) text?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 160, fill: 'backwards' });
+  }, [compactPlayer]);
+  /** A tab opens its view; the open tab (or the chevron) folds the context card away. */
+  const openTab = (next: PlayerSheet) => {
+    const target = next === sheet ? 'none' : next;
+    const willCompact = target !== 'none' && videoUrl === null;
+    if (willCompact !== compactPlayer) captureMorph();
+    onSheet?.(target);
   };
-  const toggleUnder = (which: 'queue' | 'about') => {
-    if (sheet !== 'lyrics') { onSheet?.(sheet === which ? 'none' : which); return; }
-    const opening = !under?.[which];
-    setUnder((current) => ({
-      height: current?.height ?? lyricsBox.current?.offsetHeight ?? 360,
-      queue: current?.queue ?? false, about: current?.about ?? false, [which]: opening,
-    }));
-    // Bring the start of the new panel into view without hiding the lyrics.
-    if (opening) window.setTimeout(() => panel.current?.scrollBy?.({ top: 180, behavior: 'smooth' }), 60);
-  };
-
-  // Opening the lyrics or about panel brings it into view below the controls.
-  useEffect(() => {
-    if ((sheet !== 'lyrics' && sheet !== 'about') || under !== null) return;
-    const panel = document.querySelector(sheet === 'lyrics' ? '.np-lyrics' : '.np-about');
-    if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    // Only when the panel itself changes, not when About is added under lyrics.
-  }, [sheet]);
 
   // A frame handed back by the theater belongs to that video only.
   useEffect(() => { showPoster(heroPoster.current, null); }, [videoUrl]);
@@ -347,7 +323,8 @@ export function NowPlaying({
   const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
 
   return (
-    <div ref={panel} className="now-playing" data-sheet={sheet} data-info={withLyrics || undefined}>
+    <div ref={panel} className="now-playing" data-sheet={sheet} data-compact={compactPlayer || undefined}>
+      <section className="np-player" aria-label="Now playing">
       {backdrop && <div className="np-backdrop" aria-hidden="true"><img src={backdrop} alt="" referrerPolicy="no-referrer" /></div>}
       <div className="np-top">
         {loaded && !expanded && (
@@ -365,7 +342,7 @@ export function NowPlaying({
           </button>
         )}
       </div>
-      {sheet === 'lyrics' && (
+      {compactPlayer && (
         <div className="np-head">
           <Artwork url={track?.artUrl ?? null} icon="music" />
           <span className="title-stack">
@@ -421,60 +398,76 @@ export function NowPlaying({
             style={progressStyle(volume)} aria-valuetext={`${Math.round(volume * 100)}%`}
             onChange={(event) => onVolume(Number(event.target.value))} />
           <Icon name="volume-high" />
+          {onVideoMode && (videoUnavailable
+            ? <button type="button" className="ghost-icon np-video-toggle" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
+            : <button type="button" className="ghost-icon np-video-toggle" aria-label={videoMode ? 'Show artwork' : 'Show music video'}
+              aria-pressed={videoMode} title={videoMode ? 'Show artwork' : 'Music video'} disabled={!loaded}
+              onClick={() => onVideoMode(!videoMode)}><Icon name={videoMode ? 'music' : 'video'} /></button>)}
         </div>
         {error && <p className="playback-error" role="alert">{error.message}</p>}
-        {onSheet && (
-          <div className="np-tools" role="group" aria-label="Player panels">
-            {onVideoMode && (videoUnavailable
-              ? <button type="button" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
-              : <button type="button" aria-label={videoMode ? 'Show artwork' : 'Show music video'} aria-pressed={videoMode}
-                title={videoMode ? 'Show artwork' : 'Music video'} disabled={!loaded}
-                onClick={() => onVideoMode(!videoMode)}><Icon name={videoMode ? 'music' : 'video'} /></button>)}
-            <button type="button" aria-label="Lyrics" title={lyricsBlocked ? 'Lyrics are off during music videos' : 'Lyrics'}
-              aria-pressed={sheet === 'lyrics'} disabled={!loaded || lyricsBlocked}
-              onClick={toggleLyrics}><Icon name="lyrics" /></button>
-            <button type="button" aria-label="Queue" title="Queue" aria-pressed={queueShown}
-              onClick={() => toggleUnder('queue')}><Icon name="queue" /></button>
-            <button type="button" aria-label="About this song" title="About" aria-pressed={aboutShown} disabled={!loaded}
-              onClick={() => toggleUnder('about')}><Icon name="info" /></button>
+      </div>
+      </section>
+      {onSheet && (
+        <section className="np-context" data-open={sheet !== 'none' || undefined} aria-label="Queue, lyrics and info">
+          <div className="np-tabs" role="tablist" aria-label="Player panels">
+            {TABS.map((tab) => {
+              const disabled = tab.value === 'lyrics' ? !loaded || lyricsBlocked : tab.value === 'about' ? !loaded : false;
+              return (
+                <button key={tab.value} type="button" role="tab" aria-selected={sheet === tab.value}
+                  aria-controls="np-context-body" disabled={disabled}
+                  title={tab.value === 'lyrics' && lyricsBlocked ? 'Lyrics are off during music videos' : undefined}
+                  onClick={() => openTab(tab.value)}>
+                  <Icon name={tab.icon} /><span>{tab.label}</span>
+                </button>
+              );
+            })}
+            {sheet !== 'none' && (
+              <button type="button" className="ghost-icon np-tabs-close" aria-label="Hide panel" title="Hide panel"
+                onClick={() => openTab('none')}><Icon name="chevron-down" /></button>
+            )}
           </div>
-        )}
-      </div>
-      <div className="np-queue" hidden={!queueShown}>
-        {queue.length === 0 ? <p className="view-status">Queue empty</p> : (
-          <>
-            {queue[index] && (
-              <section className="queue-section" aria-label="Now playing">
-                <h2 className="queue-heading">Now playing</h2>
-                <ol className="queue-list">{queueRow(queue[index], index)}</ol>
-              </section>
-            )}
-            <section className="queue-section" aria-label="Up next">
-              <div className="np-queue-header">
-                <h2 className="queue-heading">Up next</h2>
-                {queue.length - index - 1 > 0 && <span className="summary-meta">{queue.length - index - 1}</span>}
-              </div>
-              {index + 1 < queue.length
-                ? <ol className="queue-list">{queue.slice(index + 1).map((item, offset) => queueRow(item, index + 1 + offset))}</ol>
-                : <p className="queue-empty">Nothing after this song</p>}
-            </section>
-            {index > 0 && (
-              <details className="queue-section queue-played">
-                <summary className="queue-heading">Played <span className="summary-meta">{index}</span></summary>
-                <ol className="queue-list">{queue.slice(0, index).map((item, position) => queueRow(item, position))}</ol>
-              </details>
-            )}
-          </>
-        )}
-      </div>
-      <div ref={lyricsBox} className="np-lyrics" hidden={sheet !== 'lyrics'}
-        style={withLyrics ? { height: under.height, flex: 'none' } : undefined}>
-        {sheet === 'lyrics' && <LyricsView state={lyrics} currentTime={lyricTime} onSeek={lyricSeek} variant="panel" />}
-      </div>
-      <div className="np-about" hidden={!aboutShown}>
-        {aboutShown && <SongAbout song={current} next={queue[index + 1] ?? null} nextIndex={index + 1}
-          lyrics={lyrics} onJump={onJump} />}
-      </div>
+          {sheet !== 'none' && (
+            <div id="np-context-body" className="np-context-body" role="tabpanel" data-view={sheet}>
+              {sheet === 'queue' && (
+                <div className="np-queue">
+                  {queue.length === 0 ? <p className="view-status">Queue empty</p> : (
+                    <>
+                      <section className="queue-section" aria-label="Up next">
+                        <div className="np-queue-header">
+                          <h2 className="queue-heading">Up next
+                            {queue.length - index - 1 > 0 && <span className="summary-meta">{queue.length - index - 1}</span>}</h2>
+                          {queue.length - index - 1 > 0 && onClearQueue && (
+                            <button type="button" className="queue-clear" onClick={onClearQueue}>Clear</button>
+                          )}
+                        </div>
+                        {index + 1 < queue.length
+                          ? <ol className="queue-list">{queue.slice(index + 1).map((item, offset) => queueRow(item, index + 1 + offset))}</ol>
+                          : <p className="queue-empty">Nothing after this song</p>}
+                      </section>
+                      {index > 0 && (
+                        <details className="queue-section queue-played">
+                          <summary className="queue-heading">Played <span className="summary-meta">{index}</span></summary>
+                          <ol className="queue-list">{queue.slice(0, index).map((item, position) => queueRow(item, position))}</ol>
+                        </details>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              {sheet === 'lyrics' && (
+                <div className="np-lyrics">
+                  <LyricsView state={lyrics} currentTime={lyricTime} onSeek={lyricSeek} variant="panel" />
+                </div>
+              )}
+              {sheet === 'about' && (
+                <div className="np-about">
+                  <SongAbout song={current} lyrics={lyrics} />
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       {theater.value && currentTime && createPortal(
         <VideoTheater mode={theater.value} leaving={theater.leaving} url={videoUrl} loading={videoPending}
           lyrics={lyrics} lyricTime={lyricTime ?? currentTime} onLyricSeek={lyricSeek}

@@ -326,6 +326,19 @@ describe('PlayerController', () => {
     expect(audio().playCalls).toBe(2);
   });
 
+  it('clears what is up next without touching the current song', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const tracks = ['yt:a', 'yt:b', 'yt:c'].map((id) => makeTrack(id));
+    await controller.playQueue(tracks, 1);
+    controller.clearUpcoming();
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.queue.map((track) => track.id)).toEqual(['yt:a', 'yt:b']);
+    expect(snapshot.track?.id).toBe('yt:b');
+  });
+
   it('advances when the element plays past the song without firing ended', async () => {
     const controller = new PlayerController({
       engine: engineArg(fakeEngine()),
