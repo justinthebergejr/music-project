@@ -274,7 +274,7 @@ h1, h2, h3, p { margin: 0; }
 }
 /*
  * macOS: the native traffic lights sit at the start of the title bar, placed by
- * trafficLightPosition (x 13, y 36), which centers them in its 52pt height. They don't
+ * trafficLightPosition (x 13, y 30): measured on macOS, y 36 put their centers 32pt down, so y 30 centers them in the 52pt bar. They don't
  * zoom with the page, so the bar's height and the room kept for them are divided by the UI
  * scale to stay in step. Elsewhere the window buttons are on the right and the bar starts
  * at the left edge.
