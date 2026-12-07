@@ -683,3 +683,17 @@ and direct range downloads (visionOS: ~2 s lookup, 206 on both ranges; with Mali
 
 **Regression test:** `stream::tests::live_lookup_then_direct_stream` (ignored; needs yt-dlp
 at `MALICE_YTDLP` and network).
+
+## 36. The fast path stamped a web PO token onto app-client URLs
+
+**Context:** `src/resolver/resolver.ts`.
+
+**What the code did:** minted one BotGuard (web) PO token per video and set it on the player
+for every client, so iOS URLs carried `pot`. On macOS they answered 403 after the first MiB
+(`pot yes, client IOS`). In the container, iOS and visionOS URLs *without* `pot` streamed
+fully (youtubei.js in Node, curl ranges: 206/206).
+
+**Fix:** app clients get no web token; it is minted lazily, only when a web client is tried.
+visionOS is tried first (plain URLs, no JS challenge). Every song no longer pays for a mint.
+
+**Regression test:** none automated (needs BotGuard in a webview); the 403 log names client and `pot`.

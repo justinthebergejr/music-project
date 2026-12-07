@@ -18,7 +18,16 @@ import { buildURL, getHeaders } from 'bgutils-js/utils';
 import type { WebPoSignalOutput } from 'bgutils-js/shared-types';
 
 const REQUEST_KEY = 'O43z0dpjhgX20SCx4KAo';
-const CLIENTS = ['IOS', 'ANDROID_VR', 'TV', 'WEB_EMBEDDED', 'MWEB', 'YTMUSIC', 'WEB'] as const;
+// visionOS first: plain URLs, no JS challenge, and they stream with our range downloads.
+const CLIENTS = ['VISIONOS', 'IOS', 'ANDROID_VR', 'TV', 'WEB_EMBEDDED', 'MWEB', 'YTMUSIC', 'WEB'] as const;
+
+/**
+ * The PO token minted here is a web (BotGuard) token. App clients must not carry it: an iOS
+ * URL stamped with it answered 403 after the first megabyte on macOS. Web clients need it.
+ */
+function usesWebToken(client: string): boolean {
+  return client.startsWith('WEB') || client === 'MWEB' || client === 'YTMUSIC';
+}
 const RESULT_URL = 'https://malice-resolver.invalid/';
 /** Re-run BotGuard a bit before the integrity token's stated lifetime runs out. */
 const SAFETY_MS = 5 * 60 * 1000;
@@ -113,7 +122,9 @@ async function probe(videoId: string): Promise<{ client: string; url?: string; e
   const out = [];
   for (const client of CLIENTS) {
     try {
-      const info = await yt.getBasicInfo(videoId, { client, po_token: poToken });
+      const token = usesWebToken(client) ? poToken : undefined;
+      player.po_token = token;
+      const info = await yt.getBasicInfo(videoId, token ? { client, po_token: token } : { client });
       const format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'any' });
       out.push({ client, url: await format.decipher(player) });
     } catch (error) {
@@ -167,19 +178,21 @@ function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
 async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'audio'): Promise<Result> {
   if (!/^[\w-]{11}$/u.test(videoId)) return { no, ok: false, error: 'invalid video id' };
   const { yt, minter } = await session();
-  // On the web, YouTube binds a fresh token to each video it plays.
-  const poToken = await minter.mintAsWebsafeString(videoId);
   const player = yt.session.player;
   if (!player) throw new Error('player unavailable');
-  // Stamped onto the URL as `pot` by the decipher step.
-  player.po_token = poToken;
+  // On the web, YouTube binds a fresh token to each video it plays. Only web clients use
+  // it, so it is minted when the first one is reached (it is stamped onto URLs as `pot`).
+  let poToken: string | null = null;
+  const webToken = async () => (poToken ??= await minter.mintAsWebsafeString(videoId));
   // Clients differ in which still answer with plain (non-SABR) URLs; take the first that does.
   let lastError: unknown = null;
   let fallbackVideo: Result | null = null;
   let fallbackHeight = 0;
   for (const client of CLIENTS) {
     try {
-      const info = await yt.getBasicInfo(videoId, { client, po_token: poToken });
+      const token = usesWebToken(client) ? await webToken() : undefined;
+      player.po_token = token;
+      const info = await yt.getBasicInfo(videoId, token ? { client, po_token: token } : { client });
       if (mode === 'video') {
         const format = pickVideoFormat(info);
         if (!format) throw new Error('no compatible video format');
