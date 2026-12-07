@@ -26,7 +26,7 @@ tauri-plugin-dialog = "2.8.4"
 tiny_http = "0.12.0"
 getrandom = "0.4.3"
 url = "2.5.9"
-ureq = "2"
+ureq = { version = "2", features = ["socks-proxy"] }
 sha2 = "0.11.1"
 sha1_smol = { version = "1.0", features = ["std"] }
 # Saved-session encryption key lives in the OS credential store.

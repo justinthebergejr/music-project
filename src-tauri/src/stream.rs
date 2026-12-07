@@ -193,9 +193,14 @@ fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Gr
         .cloned().collect();
     // A googlevideo URL is signed for the address that asked for it (`ip=`). Connect over
     // the same IP family, or the server answers 403 (macOS with IPv6: every URL refused).
-    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8))
+    let mut builder = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8))
         .timeout_read(Duration::from_secs(15)).redirects(2)
-        .resolver(SameFamily(bound_family(&url))).build();
+        .resolver(SameFamily(bound_family(&url)));
+    // The URL is signed for the address the lookup came from. yt-dlp (Python) and the
+    // webview use the system proxy on macOS, so fetching it directly would arrive from a
+    // different address and get 403. Go the same way they did.
+    if let Some(proxy) = system_proxy() { builder = builder.proxy(proxy); }
+    let agent = builder.build();
 
     let (first, total) = fetch_range(&agent, &url, &headers, 0, CHUNK - 1, info.size)
         .map_err(|error| format!("{error} ({})", url_traits(&url)))?;
@@ -261,6 +266,47 @@ fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Gr
     Ok(growing)
 }
 
+/// The HTTPS proxy the rest of the system uses: `HTTPS_PROXY` / `ALL_PROXY`, else (macOS)
+/// the proxy set in System Settings, as `scutil --proxy` reports it. Read once.
+fn system_proxy() -> Option<ureq::Proxy> {
+    static PROXY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let spec = PROXY.get_or_init(|| {
+        let from_env = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"].iter()
+            .find_map(|key| std::env::var(key).ok()).filter(|v| !v.trim().is_empty());
+        let found = from_env.or_else(macos_proxy);
+        eprintln!("[stream] system proxy: {}", if found.is_some() { "yes" } else { "none" });
+        found
+    });
+    spec.as_deref().and_then(|spec| ureq::Proxy::new(spec).map_err(|e| eprintln!("[stream] proxy not usable: {e}")).ok())
+}
+
+#[cfg(target_os = "macos")]
+fn macos_proxy() -> Option<String> {
+    let output = std::process::Command::new("/usr/sbin/scutil").arg("--proxy").output().ok()?;
+    parse_scutil_proxy(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_proxy() -> Option<String> { None }
+
+/// `scutil --proxy` lines like `HTTPSEnable : 1`, `HTTPSProxy : host`, `HTTPSPort : 8080`.
+/// HTTPS first, then a SOCKS proxy (needs ureq's socks support; logged if unusable).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_scutil_proxy(text: &str) -> Option<String> {
+    let value = |key: &str| text.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name.trim() == key).then(|| value.trim().to_owned())
+    });
+    let valid_host = |host: &str| !host.is_empty() && host.len() < 256
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+    for (enable, host, port, scheme) in [("HTTPSEnable", "HTTPSProxy", "HTTPSPort", "http"), ("SOCKSEnable", "SOCKSProxy", "SOCKSPort", "socks5")] {
+        if value(enable).as_deref() != Some("1") { continue; }
+        let (Some(host), Some(port)) = (value(host), value(port).and_then(|p| p.parse::<u16>().ok())) else { continue };
+        if valid_host(&host) { return Some(format!("{scheme}://{host}:{port}")); }
+    }
+    None
+}
+
 /// The IP family a signed URL is bound to: `Some(true)` for IPv6, `Some(false)` for IPv4.
 fn bound_family(url: &url::Url) -> Option<bool> {
     let ip = url.query_pairs().find(|(key, _)| key == "ip")?.1;
@@ -291,7 +337,8 @@ fn url_traits(url: &url::Url) -> String {
     let param = |key: &str| url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned());
     let family = match param("ip") { Some(ip) if ip.contains(':') => "ipv6", Some(_) => "ipv4", None => "no ip" };
     let client = param("c").filter(|c| c.len() < 32 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or_default();
-    format!("{family}, pot {}, client {client}", if param("pot").is_some() { "yes" } else { "no" })
+    let ipbits = param("ipbits").filter(|v| v.len() < 4 && v.bytes().all(|b| b.is_ascii_digit())).unwrap_or_default();
+    format!("{family}/{ipbits}, pot {}, client {client}", if param("pot").is_some() { "yes" } else { "no" })
 }
 
 /// yt-dlp downloads the song itself and pipes it into the cache file, which plays as it
@@ -513,6 +560,16 @@ mod tests {
         assert_eq!(&all[4..8], b"ftyp");
         std::thread::sleep(Duration::from_millis(300));
         assert!(cached_file(&dir, "dQw4w9WgXcQ").is_some());
+    }
+
+    #[test]
+    fn reads_the_macos_proxy_settings() {
+        let https = "<dictionary> {\n  HTTPEnable : 0\n  HTTPSEnable : 1\n  HTTPSPort : 7890\n  HTTPSProxy : 127.0.0.1\n}";
+        assert_eq!(parse_scutil_proxy(https).as_deref(), Some("http://127.0.0.1:7890"));
+        let socks = "  SOCKSEnable : 1\n  SOCKSPort : 1080\n  SOCKSProxy : localhost\n";
+        assert_eq!(parse_scutil_proxy(socks).as_deref(), Some("socks5://localhost:1080"));
+        assert_eq!(parse_scutil_proxy("  HTTPSEnable : 0\n  HTTPSProxy : x\n  HTTPSPort : 1\n"), None);
+        assert_eq!(parse_scutil_proxy("  HTTPSEnable : 1\n  HTTPSProxy : bad host;rm\n  HTTPSPort : 1\n"), None);
     }
 
     #[test]
