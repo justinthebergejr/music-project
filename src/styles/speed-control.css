@@ -1,0 +1,154 @@
+/* Playback Speed Control Styles */
+
+.speed-control {
+  position: relative;
+  display: inline-block;
+}
+
+.speed-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 1px solid #3a3a3f;
+  border-radius: 6px;
+  color: #9d9d9d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: inherit;
+  min-width: 60px;
+  justify-content: center;
+}
+
+.speed-button:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  border-color: #4a4a4f;
+}
+
+.speed-button:active {
+  transform: scale(0.95);
+}
+
+.speed-icon {
+  font-size: 14px;
+}
+
+.speed-label {
+  font-weight: 600;
+}
+
+/* Speed Menu */
+.speed-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 8px;
+  background: #242429;
+  border: 1px solid #3a3a3f;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  z-index: 1000;
+  min-width: 180px;
+  animation: slideDown 0.2s ease-out;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.speed-menu-header {
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9d9d9d;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid #3a3a3f;
+  background: #1a1a1f;
+  border-radius: 8px 8px 0 0;
+}
+
+.speed-menu-items {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+}
+
+.speed-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: transparent;
+  border: none;
+  color: #9d9d9d;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: inherit;
+  text-align: left;
+}
+
+.speed-menu-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+}
+
+.speed-menu-item.active {
+  background: rgba(255, 102, 77, 0.1);
+  color: #FF664D;
+  font-weight: 600;
+}
+
+.speed-value {
+  font-family: 'Monaco', 'Courier New', monospace;
+  font-weight: 600;
+}
+
+.speed-check {
+  color: #FF664D;
+  font-weight: bold;
+  margin-left: 8px;
+}
+
+.speed-menu-footer {
+  padding: 8px 16px;
+  font-size: 11px;
+  color: #666666;
+  border-top: 1px solid #3a3a3f;
+  background: #1a1a1f;
+  border-radius: 0 0 8px 8px;
+  text-align: center;
+  font-style: italic;
+}
+
+/* Mobile Responsive */
+@media (max-width: 600px) {
+  .speed-button {
+    padding: 6px 10px;
+    font-size: 12px;
+    min-width: 50px;
+  }
+
+  .speed-menu {
+    right: -60px;
+    min-width: 150px;
+  }
+
+  .speed-menu-item {
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+}
