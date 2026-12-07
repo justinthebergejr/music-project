@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import { setFullscreenWindow } from './core/platform/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
+import './ComprehensiveArtworkTheme.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
 import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
@@ -42,6 +43,7 @@ import { SettingsPage } from './views/pages/SettingsPage';
 import { Setup, type SetupState } from './views/Setup';
 import { usePlaybackSpeed } from './features/playbackSpeed/usePlaybackSpeed';
 import { extractArtworkPalette } from './core/theme/artwork';
+import { useComprehensiveArtworkTheme } from './features/theme/useComprehensiveArtworkTheme';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
@@ -86,7 +88,13 @@ export default function App() {
 
   const nav = useNavigation();
   const { route, go } = nav;
-  const palette = CORAL_PALETTE;
+  // Always extract theme from currently playing track artwork
+  const artworkTheme = useComprehensiveArtworkTheme(snapshot.track?.artUrl ?? null);
+  const palette = artworkTheme.hasArtwork ? artworkTheme : { 
+    accent: CORAL_PALETTE.accent,
+    onAccent: CORAL_PALETTE.onAccent,
+    accentSoft: CORAL_PALETTE.accentSoft,
+  };
   const native = isTauri();
   const account = useYouTubeAccount(native);
   const connected = account.phase === 'connected';
@@ -248,6 +256,31 @@ export default function App() {
     visualizerRef.current = visualizer;
   }, [engine, palette.accent]);
   useEffect(() => () => { visualizerRef.current?.dispose(); visualizerRef.current = null; }, []);
+
+
+  // Comprehensive artwork-driven theming: apply all colors to CSS variables
+  useEffect(() => {
+    const root = document.documentElement;
+    
+    // Apply primary accent and variations
+    root.style.setProperty('--accent', artworkTheme.accent);
+    root.style.setProperty('--on-accent', artworkTheme.onAccent);
+    root.style.setProperty('--accent-soft', artworkTheme.accentSoft);
+    
+    // Apply color variations for different UI states
+    root.style.setProperty('--accent-dark', artworkTheme.accentDark);
+    root.style.setProperty('--accent-light', artworkTheme.accentLight);
+    
+    // Apply gradient colors for backgrounds
+    for (let i = 0; i < artworkTheme.gradient.length; i++) {
+      root.style.setProperty(`--gradient-${i + 1}`, artworkTheme.gradient[i]);
+    }
+    
+    // Update visualizer with new accent color
+    if (visualizerRef.current) {
+      visualizerRef.current.setAccent(artworkTheme.accent);
+    }
+  }, [artworkTheme]);
 
   useEffect(() => {
     visualizerRef.current?.setPlaying(snapshot.state === 'playing');
