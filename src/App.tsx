@@ -39,10 +39,7 @@ import { ArtistPage, DiscographyPage } from './views/pages/ArtistPage';
 import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
 import { Setup, type SetupState } from './views/Setup';
-import { Settings, type SettingsState } from './views/Settings';
-import { SpeedControl } from './features/playbackSpeed/SpeedControl';
 import { usePlaybackSpeed } from './features/playbackSpeed/usePlaybackSpeed';
-import { useIsMobile } from './hooks/useIsMobile';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
@@ -81,16 +78,7 @@ export default function App() {
   const [setupComplete, setSetupComplete] = useState(() => {
     return localStorage.getItem('malice:setup-complete') === 'true';
   });
-  const [currentSettings, setCurrentSettings] = useState<Partial<SettingsState>>(() => {
-    try {
-      const saved = localStorage.getItem('malice:settings');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
   
-  const isMobile = useIsMobile();
   const { speed: playbackSpeed, changeSpeed } = usePlaybackSpeed(player);
 
   const nav = useNavigation();
@@ -208,24 +196,7 @@ export default function App() {
     setSetupComplete(true);
   }, []);
 
-  // Handle settings save
-  const handleSettingsSave = useCallback((state: SettingsState) => {
-    // Save to localStorage
-    localStorage.setItem('malice:settings', JSON.stringify(state));
-    setCurrentSettings(state);
-    
-    // Apply changes immediately
-    if (state.playbackSpeed !== playbackSpeed) {
-      changeSpeed(state.playbackSpeed);
-    }
-    
-    // Apply color scheme if changed
-    if (state.colorScheme === 'custom' && state.customColor) {
-      document.documentElement.style.setProperty('--accent-color', state.customColor);
-    }
-    
-    setNotice('Settings saved');
-  }, [playbackSpeed, changeSpeed]);
+
 
   const playingRef = useRef(false);
   playingRef.current = snapshot.state === 'playing';
