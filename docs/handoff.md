@@ -20,8 +20,8 @@ music player for **YouTube Music**. Windows and macOS are equal-priority targets
 Do not auto-merge (see `contributing.md`). The owner pushes and opens PRs himself; the
 agent has no GitHub push access.
 
-Last checks run (Linux container, not native): **123 frontend tests pass**, `tsc --noEmit`
-and `eslint --max-warnings=0` clean, **Rust: 97 passed / 9 ignored**. No live YouTube Music
+Last checks run (Linux container, not native): **124 frontend tests pass**, `tsc --noEmit`
+and `eslint --max-warnings=0` clean, **Rust: 100 passed / 9 ignored**. No live YouTube Music
 write was exercised and no native build has been run for Phase 4. The owner builds on
 Windows with `malice.bat` and on macOS with `malice-mac.command` (kept outside the repo).
 Visual design is still **in progress**: passing tests ≠ design done.
@@ -32,7 +32,8 @@ setup and color schemes (Default / Custom / Cover Art Inspired, opt-in only), Se
 (appearance, motion, speed, cache, lyric source order, Musixmatch token in the OS credential
 store), per-song lyric timing, likes, follows, playlist create/edit/delete/add/remove/save
 (`music_actions.rs`), playback speed with pitch kept (video follows), volume with lyrics,
-and a compact layout when the window is taller than wide.
+and a compact layout when the window is taller than wide. Round 2 (macOS feedback: playback
+race, load times, video format, lyric motion, theater bar, Settings redesign) is in the same file.
 
 ### Phase 2 — video polish (`phase/2-video-polish`)
 Also carries the fixes from the owner's issue list that came before it.

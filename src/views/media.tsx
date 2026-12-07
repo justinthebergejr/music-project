@@ -71,6 +71,12 @@ export function ArtistNames({ text, links, fallback = 'Unknown artist' }: {
   return <>{parts}</>;
 }
 
+/** "Artist • 1.6B plays" (home cards) as just the artist, for the player. */
+export function artistOnly(text: string | null): string | null {
+  if (!text) return text;
+  return text.split(' \u2022 ').filter((part) => !/^[\d.,]+[KMB]?\s+(plays?|views?)$/iu.test(part.trim())).join(' \u2022 ') || text;
+}
+
 /** The pinned Liked Songs tile: an app-colored heart, not album art. */
 export function LikedArt() {
   return <span className="art art-liked" aria-hidden="true"><Icon name="heart-filled" /></span>;
@@ -239,7 +245,7 @@ export function TrackList({ items, label, showAlbum = true, detail, numbered = t
                     onClick={() => music.open(albumItem(item.albumId!, item.album!, item.artist, item.artUrl))}>{item.album}</button>
                 : item.album ?? ''}
             </span>}
-            {showDetail && <span className="col-detail" role="cell">{item.detail ?? ''}</span>}
+            {showDetail && <span className="col-detail" role="cell">{(item.detail ?? '').replace(/\s*plays?$/iu, '')}</span>}
             {showTime && <span className="col-time" role="cell">
               {item.kind === 'song' && item.durationSec > 0 ? formatTime(item.durationSec) : ''}
             </span>}

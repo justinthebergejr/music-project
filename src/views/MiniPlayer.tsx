@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type { Track } from '../core/library/types';
 import { Icon } from './Icon';
 import { TrackArtwork } from './TrackArtwork';
+import { artistOnly } from './media';
 
 /** The compact layout's player bar: tap it to open the full player as a sheet. */
 export function MiniPlayer({ track, playing, progress, onTogglePlay, onNext, onOpen, liked, onLike }: {
@@ -20,7 +21,7 @@ export function MiniPlayer({ track, playing, progress, onTogglePlay, onNext, onO
         <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
         <span className="title-stack">
           <span className="row-title">{track?.title ?? 'No track'}</span>
-          <span className="row-subtitle">{track?.artist ?? ''}</span>
+          <span className="row-subtitle">{artistOnly(track?.artist ?? null) ?? ''}</span>
         </span>
       </button>
       {onLike && track?.id.startsWith('yt:') && (

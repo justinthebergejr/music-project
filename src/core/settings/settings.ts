@@ -13,6 +13,8 @@ export type LyricsProvider = (typeof LYRICS_PROVIDERS)[number];
 export interface ProviderSetting { name: LyricsProvider; on: boolean }
 
 export const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
+export const UI_SCALES = [0.9, 1, 1.1, 1.25] as const;
+export type LyricsSize = 'small' | 'medium' | 'large';
 export const CACHE_SIZES_MB = [512, 1024, 2048, 4096, 8192] as const;
 
 export interface Settings {
@@ -25,6 +27,12 @@ export interface Settings {
   playbackRate: number;
   cacheMb: number;
   lyricsProviders: ProviderSetting[];
+  lyricsSize: LyricsSize;
+  /** Fill each word as it is sung, when the lyrics have word timing. */
+  wordHighlight: boolean;
+  /** Even out loudness between songs (a gentle compressor in the audio graph). */
+  normalize: boolean;
+  uiScale: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,6 +43,10 @@ export const DEFAULT_SETTINGS: Settings = {
   playbackRate: 1,
   cacheMb: 2048,
   lyricsProviders: LYRICS_PROVIDERS.map((name) => ({ name, on: true })),
+  lyricsSize: 'medium',
+  wordHighlight: true,
+  normalize: false,
+  uiScale: 1,
 };
 
 const KEY = 'malice.settings';
@@ -53,6 +65,10 @@ export function parseSettings(raw: unknown): Settings {
     playbackRate: pick(value.playbackRate, SPEEDS, DEFAULT_SETTINGS.playbackRate),
     cacheMb: pick(value.cacheMb, CACHE_SIZES_MB, DEFAULT_SETTINGS.cacheMb),
     lyricsProviders: parseProviders(value.lyricsProviders),
+    lyricsSize: pick(value.lyricsSize, ['small', 'medium', 'large'] as const, DEFAULT_SETTINGS.lyricsSize),
+    wordHighlight: value.wordHighlight !== false,
+    normalize: value.normalize === true,
+    uiScale: pick(value.uiScale, UI_SCALES, DEFAULT_SETTINGS.uiScale),
   };
 }
 

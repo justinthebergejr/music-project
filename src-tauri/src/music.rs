@@ -415,7 +415,10 @@ fn artist_page(id: &str, auth: Option<Auth<'_>>) -> Result<Artist, String> {
     let artist = match ytmapi_rs::process_json::<GetArtistQuery<'_>, NoAuthToken>(raw.clone(), &q) {
         Ok(artist) => artist,
         // Ordinary YouTube channels (uploaders, not Music artists) use a different page.
-        Err(error) => return channel_page(id, &raw).map_err(|_| response_changed(error)),
+        Err(error) => return channel_page(id, &raw).map(|mut channel| {
+            if auth.is_some() { channel.subscribed = serde_json::from_str(&raw).ok().as_ref().and_then(artist_subscribed); }
+            channel
+        }).map_err(|_| response_changed(error)),
     };
     let releases = |list: Option<ytmapi_rs::parse::GetArtistAlbums>| -> Vec<Item> {
         list.map(|list| list.results).unwrap_or_default().into_iter().filter_map(|a| {
@@ -1275,6 +1278,13 @@ fn playlist_page_with_auth(raw: &str, authenticated: bool) -> Result<Page, Strin
     if json.get("onResponseReceivedActions").is_some() {
         return finish(Vec::new(), None);
     }
+    // A playlist with no songs yet (a new one) has a header and no song shelf at all.
+    if header.is_some() || find_key(&json, "musicPlaylistShelfRenderer").is_none() && json.get("contents").is_some()
+        && (find_key(&json, "musicResponsiveHeaderRenderer").is_some() || find_key(&json, "musicDetailHeaderRenderer").is_some()) {
+        let mut page = finish(Vec::new(), None)?;
+        page.header = header;
+        return Ok(page);
+    }
     Err("Music response changed".into())
 }
 
@@ -1423,6 +1433,19 @@ mod tests {
         // Anonymous reads never claim ownership or expose row IDs.
         let anonymous = playlist_page_with_auth(&raw.to_string(), false).unwrap();
         assert!(anonymous.header.is_none() && anonymous.set_video_ids.is_none());
+    }
+
+    #[test]
+    fn a_new_empty_playlist_opens_with_its_header() {
+        let raw = serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content":
+            {"sectionListRenderer": {"contents": [{"musicEditablePlaylistDetailHeaderRenderer": {
+                "header": {"musicResponsiveHeaderRenderer": {"title": {"runs": [{"text": "New mix"}]}}},
+                "editHeader": {"musicPlaylistEditHeaderRenderer": {"privacy": "PRIVATE"}}}}]}}}}]}}});
+        let page = playlist_page_with_auth(&raw.to_string(), true).unwrap();
+        assert!(page.items.is_empty());
+        assert!(page.header.unwrap().owned);
+        // Signed out, an empty public playlist still opens rather than erroring.
+        assert!(playlist_page_with_auth(&raw.to_string(), false).unwrap().items.is_empty());
     }
 
     #[test]

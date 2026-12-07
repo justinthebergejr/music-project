@@ -31,3 +31,13 @@ export async function isFullscreenWindow(): Promise<boolean> {
   }
   return typeof document !== 'undefined' && Boolean(document.fullscreenElement);
 }
+
+/** UI scale: the webview's own zoom in the app, CSS zoom in the browser preview. */
+export async function setUiScale(scale: number): Promise<void> {
+  if (isTauri()) {
+    const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+    await getCurrentWebview().setZoom(scale);
+  } else {
+    (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = scale === 1 ? '' : String(scale);
+  }
+}

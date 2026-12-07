@@ -65,10 +65,28 @@ export function vividPaletteFromPixels(pixels: ArrayLike<number>): ArtworkPalett
   if (source === fallback) return SILVER_PALETTE;
   const hct = Hct.fromInt(source);
   if (hct.chroma < 8) return SILVER_PALETTE;
+  // Material's dark primary sits around tone 80: a pastel that read as near-white. Keep the
+  // cover's hue and most of its chroma at a mid tone instead, so a red cover gives a red.
   const scheme = new SchemeFidelity(hct, true, 0);
+  const tone = Math.min(72, Math.max(60, hct.tone));
+  const accent = hexFromArgb(Hct.from(hct.hue, Math.max(hct.chroma, 52), tone).toInt());
+  const dark = hexFromArgb(Hct.from(hct.hue, 16, 10).toInt());
   return {
-    accent: hexFromArgb(MaterialDynamicColors.primary.getArgb(scheme)),
-    onAccent: hexFromArgb(MaterialDynamicColors.onPrimary.getArgb(scheme)),
+    accent,
+    onAccent: contrastOf(accent, '#ffffff') >= contrastOf(accent, dark) ? '#ffffff' : dark,
     accentSoft: hexFromArgb(MaterialDynamicColors.primaryContainer.getArgb(scheme)),
   };
+}
+
+function contrastOf(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const value = parseInt(hex.slice(1), 16);
+    const [r, g, b2] = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
 }

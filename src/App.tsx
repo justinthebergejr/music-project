@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
-import { setFullscreenWindow } from './core/platform/window';
+import { setFullscreenWindow, setUiScale } from './core/platform/window';
+import { getVersion } from '@tauri-apps/api/app';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
 import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
-import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
+import { importLocalTrack, keepPathsForTrack, prefetchTrackSource, resolveYouTubeTrack } from './core/platform/media';
 import { cacheEvict } from './core/platform/cache';
 import { browseMusic } from './core/platform/music';
 import { copyText, musicUrl, openExternal } from './core/platform/links';
@@ -121,6 +122,15 @@ export default function App() {
     return () => { delete document.documentElement.dataset.motion; };
   }, [settings.motion]);
   useEffect(() => { visualizerRef.current?.setAccent(palette.accent); }, [palette.accent]);
+  useEffect(() => { engine.setNormalize(settings.normalize); }, [engine, settings.normalize]);
+  useEffect(() => { void setUiScale(settings.uiScale).catch(() => undefined); }, [settings.uiScale]);
+  useEffect(() => {
+    const root = document.documentElement.dataset;
+    root.lyricsSize = settings.lyricsSize;
+    root.wordFill = settings.wordHighlight ? 'on' : 'off';
+  }, [settings.lyricsSize, settings.wordHighlight]);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  useEffect(() => { if (native) getVersion().then(setAppVersion, () => undefined); }, [native]);
   // The stream URL alone is no promise of a picture. Only switch to the video's own audio
   // once a frame has decoded, so a stalled video never leaves its sound over black.
   const [videoShown, setVideoShown] = useState<string | null>(null);
@@ -235,6 +245,15 @@ export default function App() {
 
   const probeKey = snapshot.state === 'playing' ? (snapshot.track?.id ?? null) : null;
   const { peak } = useAnalyserProbe(engine, probeKey, onAnalyserResult);
+
+  // Once a song is playing, start fetching the next one so skipping (or the song ending)
+  // does not wait on a lookup. Shuffle picks at random, so there is nothing to prefetch.
+  const nextTrack = !snapshot.shuffle && snapshot.repeat !== 'one' ? snapshot.queue[snapshot.index + 1] ?? null : null;
+  useEffect(() => {
+    if (!native || snapshot.state !== 'playing' || !nextTrack) return;
+    const timer = window.setTimeout(() => prefetchTrackSource(nextTrack), 4000);
+    return () => window.clearTimeout(timer);
+  }, [native, nextTrack, snapshot.state]);
 
   // Bound the cache once per played track. The playing file is protected, as are local
   // library paths; `.part` downloads are skipped inside the Rust walk.
@@ -405,7 +424,11 @@ export default function App() {
   const libraryChanged = useCallback(() => {
     reloadLibrary('playlists');
     reloadLibrary('songs');
+    reloadLibrary('artists');
   }, [reloadLibrary]);
+  const followedArtists = library.sections.artists;
+  const follows = useCallback((channelId: string) => (connected && followedArtists.loaded && !followedArtists.continuation
+    ? followedArtists.items.some((item) => item.id === channelId) : null), [connected, followedArtists]);
 
   /** Songs a menu action applies to: the song itself, or every playable song in a collection. */
   const songIdsOf = useCallback(async (item: MusicItem) => (await tracksOf(item))
@@ -485,7 +508,7 @@ export default function App() {
   const actions: MusicActions = {
     canPlay, currentId, playing: snapshot.state === 'playing',
     playItems, playCollection, enqueue, open: openItem, menu: openMenu,
-    connected, notify: setNotice, libraryChanged, newPlaylist: (songs = []) => setDialog({ kind: 'create', songs }),
+    connected, notify: setNotice, libraryChanged, newPlaylist: (songs = []) => setDialog({ kind: 'create', songs }), follows,
   };
 
   const submitSearch = () => {
@@ -533,10 +556,14 @@ export default function App() {
         return <SettingsPage phase={account.phase} profile={account.profile} busy={account.busy} nativeAvailable={native}
           onConnect={() => void account.connect()} onDisconnect={() => void account.disconnect()}
           settings={settings} onChange={changeSettings} onRunSetup={() => changeSettings({ setupDone: false })}
-          audio={<>
-            <VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />
-            <EqPanel gains={eq} onChange={updateBand} />
-          </>}
+          navExpanded={navExpanded} onNavExpanded={(value) => { store('malice.nav.expanded', value); setNavExpanded(value); }}
+          toolchainVersion={toolchain?.version ?? null} onUpdateToolchain={recheck} appVersion={appVersion}
+          onClearCache={async () => {
+            await cacheEvict(0, keepPathsForTrack(snapshot.track));
+            setNotice('Cache cleared');
+          }}
+          visualizer={<VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />}
+          equalizer={<EqPanel gains={eq} onChange={updateBand} />}
           source={<SourcePanel url={url} onUrlChange={setUrl} onResolve={() => void resolveYouTube(url)}
             onOpenLocal={() => void openLocal()} busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={native} />}
           diagnostics={

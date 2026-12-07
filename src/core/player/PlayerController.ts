@@ -89,7 +89,29 @@ export class PlayerController {
    * The audio element's exact position, for followers such as the muted music-video
    * layer. Snapshots update only on `timeupdate`, too coarse to keep video in sync.
    */
-  currentTime = (): number => (this.sourceReady && Number.isFinite(this.element.currentTime) ? this.element.currentTime : this.position);
+  currentTime = (): number => {
+    if (!this.sourceReady || !Number.isFinite(this.element.currentTime)) return this.position;
+    const media = this.element.currentTime;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const clock = this.clock;
+    if (this.element.paused || this.element.seeking || this.state !== 'playing') {
+      this.clock = { media, at: now, shown: media };
+      return media;
+    }
+    // WebKit only refreshes `currentTime` every ~100 ms, so lyrics and the video stepped
+    // instead of gliding. Between refreshes, run the clock forward from the last value;
+    // when the element reports a new one, re-anchor there.
+    if (media !== clock.media) this.clock = { media, at: now, shown: clock.shown };
+    const anchor = this.clock;
+    const elapsed = Math.min(0.25, ((now - anchor.at) / 1000) * this.rate);
+    let value = anchor.media + elapsed;
+    // Never step backwards by a hair (a late refresh); a real jump (seek, stall) goes through.
+    if (value < anchor.shown && anchor.shown - value < 0.3) value = anchor.shown;
+    this.clock.shown = value;
+    return value;
+  };
+
+  private clock = { media: 0, at: 0, shown: 0 };
 
   /** Playback speed for every track (0.5–2×), pitch kept. A new source keeps it too. */
   setPlaybackRate = (rate: number): void => {

@@ -86,11 +86,30 @@ export async function importLocalTrack(path: string): Promise<Track> {
   return track;
 }
 
+/** Requests already on their way, so a retry, a quick skip back or a prefetch shares one. */
+const pending = new Map<string, Promise<string>>();
+
 /** PlayerController's resolver. Reuses a recent resolution when one exists. */
 export async function resolveTrackSource(track: Track): Promise<string> {
   const cached = resolvedSources.get(track.id);
   if (cached) return cached.url;
+  const inFlight = pending.get(track.id);
+  if (inFlight) return inFlight;
+  const request = resolveFresh(track).finally(() => pending.delete(track.id));
+  pending.set(track.id, request);
+  return request;
+}
 
+/**
+ * Start fetching a song that is likely next, so pressing Next (or the end of the current
+ * song) plays at once. Errors are ignored here; playing it later simply asks again.
+ */
+export function prefetchTrackSource(track: Track | null | undefined): void {
+  if (!track || track.source !== 'youtube' || resolvedSources.has(track.id) || pending.has(track.id)) return;
+  resolveTrackSource(track).catch(() => undefined);
+}
+
+async function resolveFresh(track: Track): Promise<string> {
   if (track.source === 'youtube') {
     const videoId = videoIdFromTrackId(track.id);
     // Cache hit, else progressive stream (plays after the first chunk), else Rust falls

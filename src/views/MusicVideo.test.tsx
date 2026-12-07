@@ -86,8 +86,9 @@ it('avoids duplicate fullscreen buttons, supports theater + desktop fullscreen, 
       videoMode onVideoMode={vi.fn()} video={{ status: 'ready', url: 'http://127.0.0.1:4000/v' }} currentTime={() => 12} />,
   ));
 
-  // Only one Full screen video button exists (inside np-hero, never duplicated in np-tools).
-  expect(container.querySelectorAll('[aria-label="Full screen video"]').length).toBe(1);
+  // One Full screen button, top left of the panel opposite Collapse, never duplicated on the cover.
+  expect(container.querySelectorAll('[aria-label="Full screen"]').length).toBe(1);
+  expect(container.querySelector('.np-top [aria-label="Full screen"]')).not.toBeNull();
   const hero = container.querySelector('.np-hero')!;
   expect(hero.getAttribute('data-controls')).toBeNull();
 

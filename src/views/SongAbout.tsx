@@ -21,8 +21,10 @@ export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
   const lead = song?.artists?.[0] ?? null;
   const artist = useArtist(lead?.id && /^UC[\w-]{1,62}$/u.test(lead.id) ? lead.id : null);
   const [expanded, setExpanded] = useState(false);
-  const follow = useFollow(artist.data?.kind === 'artist' && music.connected ? artist.data.id : null,
-    artist.data?.subscribed ?? null, music.notify);
+  const follow = useFollow(artist.data && music.connected ? artist.data.id : null,
+    artist.data && music.connected ? artist.data.subscribed ?? music.follows(artist.data.id) ?? false : null,
+    music.notify, music.libraryChanged);
+  const channel = artist.data?.kind === 'channel';
   if (!song) return <p className="view-status">Nothing playing</p>;
   const writers = lyrics.status === 'ready' ? lyrics.lyrics.writers : [];
   const bio = artist.data?.description?.trim() ?? '';
@@ -77,7 +79,8 @@ export function SongAbout({ song, next, nextIndex, lyrics, onJump }: {
                 </span>
                 {follow.following !== null
                   ? <button type="button" className="about-open" aria-pressed={follow.following} disabled={follow.busy}
-                    onClick={() => follow.toggle(artist.data?.name ?? lead.name)}>{follow.following ? 'Following' : 'Follow'}</button>
+                    onClick={() => follow.toggle(artist.data?.name ?? lead.name)}>
+                    {channel ? (follow.following ? 'Subscribed' : 'Subscribe') : (follow.following ? 'Following' : 'Follow')}</button>
                   : <button type="button" className="about-open" onClick={() => music.open(artistItem(lead))}>View</button>}
               </div>
             </div>

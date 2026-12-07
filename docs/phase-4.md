@@ -91,3 +91,27 @@ The eight summary documents it added at the root and `docs/phase-4-*.md` were re
   the add, and the dialog says so; YouTube Music's library list does not mark ownership.
 - Follow is offered on YouTube Music artist pages, not plain YouTube channels.
 - Visual design remains in progress.
+
+## Round 2 (owner's macOS feedback)
+
+| Report | Change |
+|---|---|
+| `yt-dlp failed: Unable to rename … .part` | Per-song job lock (`keylock.rs`); frontend shares in-flight requests. See llm-log #29. |
+| Very long load times | Fast and yt-dlp lookups race, first usable answer wins (#30); the next queued song is prefetched 4 s into the current one. |
+| Videos black / no audio / freezing on seek | Same lock and race; macOS now asks for H.264 MP4 only (≤ 1080p) instead of VP9 WebM, in both resolvers. |
+| Lyrics jumpy, out of sync | Smoothed playback clock (#31); Apple Music-style glide: the view jumps, lines spring back in a cascade (`Lyrics.tsx::glideTo`, `SPRING`). |
+| No animation opening lyrics | Cover flies between the big picture and the header thumbnail; controls slide; lyrics rise in. |
+| Theater bar messy | Title + like left, transport centered, volume / video / views / "…" right. |
+| "…" menu | Speed and this song's lyrics timing, in the panel and the theater. |
+| Breathing dots | Three round dots light in turn, the group breathes, then swells and fades. |
+| Theater / full screen buttons | Top left of the player column, opposite Collapse, shown on hover. |
+| Cover Art Inspired too light | Accent keeps the cover's hue and chroma at a mid tone; accent colors fade between covers (registered `@property`). |
+| Subscribe on YouTube channels | Channels get Subscribe/Subscribed; state from the page, else the library's artist list. |
+| "Plays" next to every count | Popular songs show just the number; the player drops "• 1.6B plays" from the artist line. |
+| "Music response changed" on new playlists | Empty playlists open with their header. |
+| Settings mockups | Four sections with sub-navigation. Only working controls were kept: speed, normalize volume (new compressor stage), EQ, visualizer, lyric sources/token/word highlight/text size, album-art color, accent swatches + custom, motion, sidebar, UI scale (webview zoom), cache use/clear/limit, versions, yt-dlp update. Not built: crossfade, gapless, autoplay, streaming quality, output device (no `setSinkId` in WKWebView), light mode, translation, offline lyrics, recommendations toggle, ffmpeg row. |
+
+Checks: `tsc`, `eslint` clean; vitest 124 passed; cargo test 100 passed / 9 ignored.
+Still not run natively. The macOS video and sync fixes are reasoned from logs and WebKit
+bugs, so they need the owner's hands-on check. If a video still fails, run
+`~/Documents/malice-mac.command dev` and send the `[stream]` / `[video]` lines.

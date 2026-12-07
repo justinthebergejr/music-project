@@ -123,6 +123,8 @@ async function probe(videoId: string): Promise<{ client: string; url?: string; e
   return out;
 }
 
+const MAC = typeof navigator !== 'undefined' && /Mac/u.test(navigator.userAgent);
+
 function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
   const all = [
     ...(info.streaming_data?.adaptive_formats ?? []),
@@ -133,6 +135,9 @@ function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
     const h = f.height ?? 0;
     if (h <= 0 || h > 1440) return false;
     const mime = f.mime_type ?? '';
+    // WKWebView: H.264 MP4 only (YouTube's tops out at 1080p). Progressive VP9 WebM there
+    // showed black frames and froze on seeks. WebView2 takes VP9 for 1440p.
+    if (MAC) return h <= 1080 && mime.startsWith('video/mp4') && mime.includes('avc1');
     return (mime.startsWith('video/mp4') && mime.includes('avc1'))
       || (mime.startsWith('video/webm') && /vp0?9/u.test(mime));
   });

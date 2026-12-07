@@ -37,3 +37,17 @@ describe('Material 3 artwork palette', () => {
     }
   });
 });
+
+it('Cover Art Inspired keeps a bold, readable accent instead of a near-white pastel', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const { contrast } = await import('./tokens');
+  const red = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < red.length; i += 4) { red[i] = 210; red[i + 1] = 30; red[i + 2] = 40; red[i + 3] = 255; }
+  const palette = vividPaletteFromPixels(red);
+  const value = parseInt(palette.accent.slice(1), 16);
+  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+  expect(r).toBeGreaterThan(g + 60);
+  expect(r).toBeGreaterThan(b + 60);
+  expect(contrast(palette.accent, '#ffffff')).toBeGreaterThan(1.6);
+  expect(contrast(palette.accent, palette.onAccent)).toBeGreaterThanOrEqual(3);
+});

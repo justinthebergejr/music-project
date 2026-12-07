@@ -23,13 +23,15 @@ export interface MusicActions {
   libraryChanged: () => void;
   /** Start a new playlist, optionally with songs in it. */
   newPlaylist: (songs?: string[]) => void;
+  /** Whether the account follows an artist or channel, from the library; null if unknown. */
+  follows: (channelId: string) => boolean | null;
 }
 
 const noop = () => undefined;
 export const MusicContext = createContext<MusicActions>({
   canPlay: false, currentId: null, playing: false,
   playItems: noop, playCollection: noop, enqueue: noop, open: noop, menu: noop,
-  connected: false, notify: noop, libraryChanged: noop, newPlaylist: noop,
+  connected: false, notify: noop, libraryChanged: noop, newPlaylist: noop, follows: () => null,
 });
 
 export const useMusic = () => useContext(MusicContext);

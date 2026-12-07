@@ -19,6 +19,9 @@ export class AudioEngine {
 
   private readonly filters: BiquadFilterNode[];
   private readonly gain: GainNode;
+  private readonly leveler: DynamicsCompressorNode;
+  private readonly makeup: GainNode;
+  private leveling = false;
   private source: MediaElementAudioSourceNode | null = null;
   private readonly timeData: Uint8Array<ArrayBuffer>;
 
@@ -47,6 +50,31 @@ export class AudioEngine {
     this.filters[this.filters.length - 1].connect(this.gain);
     this.gain.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
+    // Volume leveling: a slow, gentle compressor plus make-up gain, switched in or out of
+    // the one chain (never a second graph).
+    this.leveler = this.ctx.createDynamicsCompressor();
+    this.leveler.threshold.value = -24;
+    this.leveler.knee.value = 18;
+    this.leveler.ratio.value = 3;
+    this.leveler.attack.value = 0.02;
+    this.leveler.release.value = 0.4;
+    this.makeup = this.ctx.createGain();
+    this.makeup.gain.value = 1.6;
+    this.leveler.connect(this.makeup);
+  }
+
+  /** Even out loudness between songs. Rewires gain → (leveler →) analyser in place. */
+  setNormalize(on: boolean) {
+    if (on === this.leveling) return;
+    this.leveling = on;
+    this.gain.disconnect();
+    this.makeup.disconnect();
+    if (on) {
+      this.gain.connect(this.leveler);
+      this.makeup.connect(this.analyser);
+    } else {
+      this.gain.connect(this.analyser);
+    }
   }
 
   /** Idempotent: the source is created exactly once per element. */

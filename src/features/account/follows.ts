@@ -11,7 +11,8 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
  * Whether the account follows `artistId` (null when unknown), and a toggle that updates at
  * once and goes back if YouTube Music refuses.
  */
-export function useFollow(artistId: string | null, fromPage: boolean | null, onNotice: (text: string) => void) {
+export function useFollow(artistId: string | null, fromPage: boolean | null, onNotice: (text: string) => void,
+  onChanged?: () => void) {
   useSyncExternalStore(subscribe, () => version, () => version);
   const [busy, setBusy] = useState(false);
   const following = artistId && changed.has(artistId) ? changed.get(artistId)! : fromPage;
@@ -27,9 +28,9 @@ export function useFollow(artistId: string | null, fromPage: boolean | null, onN
     set(next);
     setBusy(true);
     followArtist(artistId, next).then(
-      () => onNotice(next ? `Following ${name}` : `Unfollowed ${name}`),
+      () => { onNotice(next ? `Following ${name}` : `Unfollowed ${name}`); onChanged?.(); },
       () => { set(before); onNotice('Could not update follow'); },
     ).finally(() => setBusy(false));
-  }, [artistId, busy, following, onNotice]);
+  }, [artistId, busy, following, onNotice, onChanged]);
   return { following, busy, toggle };
 }

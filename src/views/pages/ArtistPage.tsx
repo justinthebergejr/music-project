@@ -29,7 +29,12 @@ export function ArtistPage({ id, title, onDiscography }: {
     album: null, durationSec: 0, artUrl: artist.artUrl, available: true,
   } : null;
   const list = artist ? (releases === 'albums' ? artist.albums : artist.singles) : [];
-  const follow = useFollow(artist?.kind === 'artist' && music.connected ? artist.id : null, artist?.subscribed ?? null, music.notify);
+  // Channels get Subscribe, artists Follow: the same YouTube subscription. The page says
+  // whether it is on; else the library's artist list does; else assume not yet.
+  const follow = useFollow(artist && music.connected ? artist.id : null,
+    artist && music.connected ? artist.subscribed ?? music.follows(artist.id) ?? false : null, music.notify, music.libraryChanged);
+  const followLabel = artist?.kind === 'channel'
+    ? (follow.following ? 'Subscribed' : 'Subscribe') : (follow.following ? 'Following' : 'Follow');
 
   useEffect(() => {
     const el = aboutRef.current;
@@ -63,7 +68,7 @@ export function ArtistPage({ id, title, onDiscography }: {
           {follow.following !== null && (
             <button type="button" className="button-tonal follow-button" aria-pressed={follow.following}
               disabled={follow.busy} onClick={() => follow.toggle(artist.name)}>
-              <Icon name={follow.following ? 'check' : 'plus'} />{follow.following ? 'Following' : 'Follow'}
+              <Icon name={follow.following ? 'check' : 'plus'} />{followLabel}
             </button>
           )}
         </PrimaryActions>

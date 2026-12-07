@@ -568,3 +568,49 @@ on first run.
 
 **Regression test:** none automated (visual); checked in browser preview screenshots with
 coral, teal and white accents.
+
+## 29. Two requests for one song shared a cache file
+
+**Context:** `lib.rs::stream_track`, `video_stream`, `resolve_track` (all phases up to 4).
+
+**What the code did:** nothing stopped two lookups for the same video running at once (a
+quick skip back, a retry, the music-video audio swap). Each called `stream::start`, which
+truncates and re-sizes `<id>.m4a` — the file the first stream was still serving — and a
+failing stream deleted the file the other was using. Two full-download fallbacks raced on
+yt-dlp's `.part` file.
+
+**How it was found:** the owner's macOS run: `yt-dlp failed: ERROR: Unable to rename file:
+… Txn5-dKLFHg.m4a.part -> … .m4a`, plus stalls, black videos and drifting lyrics.
+
+**Fix:** `keylock.rs`: one job per `audio:<id>` / `video:<id>`. A second request waits, then
+reuses the cache file or live stream the first produced. The frontend also shares one
+in-flight request per track (`media.ts::pending`).
+
+**Regression test:** `keylock::tests::the_same_key_waits_and_other_keys_do_not`.
+
+## 30. The fallback resolver waited for the fast one to give up
+
+**Context:** `stream_track` / `video_stream`.
+
+**What the code did:** yt-dlp's lookup started in parallel, but its answer was only read
+after the fast resolver returned or hit its 6 s timeout. Where the fast path fails (WKWebView
+on macOS appears to be one), every song paid that wait.
+
+**Fix:** both answer into one channel; the first usable answer wins (video: the first HD
+one, or the best within 4 s of the first answer).
+
+**Regression test:** none automated (needs both resolvers); timings print as
+`[stream] <id> via fast|stream, playable after …ms`.
+
+## 31. Lyrics stepped on macOS
+
+**Context:** `PlayerController.currentTime`.
+
+**What the code did:** returned `audio.currentTime` directly. WebKit refreshes it only every
+~100 ms (WebKit bug 307515), so word fills, the lyric scroll and the music video advanced in
+steps.
+
+**Fix:** between refreshes the clock runs forward from the last reported value (at the
+playback rate, at most 250 ms ahead) and never steps back by less than 300 ms.
+
+**Regression test:** existing player tests; visual check on macOS still required.

@@ -14,6 +14,7 @@ mod sidecar;
 mod music;
 mod music_actions;
 mod lyrics;
+mod keylock;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -32,6 +33,8 @@ struct AppState {
     cache_dir: PathBuf,
     /// Downloads in flight, so a second play of the same track reuses the first.
     streams: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<stream::Growing>>>>,
+    /// One lookup/download per song (and per music video) at a time; see `keylock.rs`.
+    jobs: std::sync::Arc<keylock::KeyLocks>,
 }
 
 #[derive(serde::Serialize)]
@@ -194,11 +197,14 @@ async fn video_stream(app: tauri::AppHandle, state: State<'_, AppState>, video_i
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
     let streams = state.streams.clone();
+    let jobs = state.jobs.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let key = format!("video:{video_id}");
+        let job = jobs.get(&key);
+        let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(path) = stream::cached_video(&cache_dir, &video_id) {
             return Ok(media.url_for(&media.register(path)));
         }
-        let key = format!("video:{video_id}");
         {
             let mut active = streams.lock().map_err(|_| "Stream state unavailable")?;
             active.retain(|_, g| !g.failed() && !g.complete());
@@ -207,37 +213,45 @@ async fn video_stream(app: tauri::AppHandle, state: State<'_, AppState>, video_i
             }
         }
         let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
-        let bin = bootstrap::locate(&data_dir);
-        let (tx, rx) = std::sync::mpsc::channel();
-        if let Some(bin) = bin {
-            let (cache_dir, video_id) = (cache_dir.clone(), video_id.clone());
-            std::thread::spawn(move || { let _ = tx.send(sidecar::video_stream_info(&bin, &video_id, &cache_dir)); });
-        } else {
-            let _ = tx.send(Err("yt-dlp is not installed yet".into()));
+        let started = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel::<(&'static str, Result<(stream::StreamInfo, u32), String>)>();
+        if let Some(bin) = bootstrap::locate(&data_dir) {
+            let (tx, cache_dir, video_id) = (tx.clone(), cache_dir.clone(), video_id.clone());
+            // yt-dlp's choice is the best the platform plays well; treat it as full height.
+            std::thread::spawn(move || { let _ = tx.send(("yt-dlp", sidecar::video_stream_info(&bin, &video_id, &cache_dir).map(|i| (i, 1080)))); });
         }
-        // Some YouTube clients only offer SD. Below 1080p, wait a little for yt-dlp (which
-        // asks for up to 1440p) and keep the fast answer only if yt-dlp has nothing better.
-        let fast = app.state::<fast_resolver::FastResolver>()
-            .resolve_video(&app, &video_id, std::time::Duration::from_secs(6));
-        let info = match fast {
-            Ok((info, height)) if height >= 1080 => info,
-            Ok((info, height)) => {
-                eprintln!("[video] {video_id} fast path only {height}p; checking yt-dlp");
-                // Short wait: a quick picture now beats a sharper one much later.
-                match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-                    Ok(Ok(better)) => better,
-                    _ => info,
+        {
+            let (tx, app, video_id) = (tx.clone(), app.clone(), video_id.clone());
+            std::thread::spawn(move || {
+                let found = app.state::<fast_resolver::FastResolver>().resolve_video(&app, &video_id, std::time::Duration::from_secs(8));
+                let _ = tx.send(("fast", found));
+            });
+        }
+        drop(tx);
+        // First HD answer wins. A sub-1080p answer is kept, but yt-dlp gets a few more
+        // seconds to offer something sharper: a quick picture beats a sharper one much later.
+        let deadline = started + std::time::Duration::from_secs(45);
+        let mut best: Option<(stream::StreamInfo, u32, &'static str)> = None;
+        let mut last_error = String::from("no video stream found");
+        loop {
+            let wait = match &best {
+                Some(_) => std::time::Duration::from_secs(4).min(deadline.saturating_duration_since(std::time::Instant::now())),
+                None => deadline.saturating_duration_since(std::time::Instant::now()),
+            };
+            let Ok((via, found)) = rx.recv_timeout(wait) else { break };
+            match found {
+                Ok((info, height)) if height >= 1080 => { best = Some((info, height, via)); break; }
+                Ok((info, height)) => {
+                    eprintln!("[video] {video_id} {via} only {height}p");
+                    if best.as_ref().is_none_or(|(_, h, _)| height > *h) { best = Some((info, height, via)); }
                 }
+                Err(error) => { eprintln!("[video] {video_id} {via} failed: {error}"); last_error = error; }
             }
-            Err(error) => {
-                eprintln!("[video] {video_id} fast path skipped: {error}");
-                rx.recv_timeout(std::time::Duration::from_secs(45))
-                    .map_err(|_| "yt-dlp video lookup timed out".to_string())??
-            }
-        };
+        }
+        let (info, height, via) = best.ok_or(last_error)?;
         let growing = stream::start_video(&info, &cache_dir, &video_id)?;
         if let Ok(mut active) = streams.lock() { active.insert(key, growing.clone()); }
-        eprintln!("[video] {video_id} streaming");
+        eprintln!("[video] {video_id} streaming {height}p via {via} after {}ms", started.elapsed().as_millis());
         Ok(media.url_for(&media.register_growing(growing)))
     }).await.map_err(|e| format!("video task failed: {e}"))?
 }
@@ -534,8 +548,11 @@ async fn resolve_track(
 ) -> Result<ResolvedResponse, String> {
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
+    let jobs = state.jobs.clone();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<ResolvedResponse, String> {
+        let job = jobs.get(&format!("audio:{}", keylock::video_id_of(&url).unwrap_or_else(|| url.clone())));
+        let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let data_dir = app
             .path()
             .app_data_dir()
@@ -577,8 +594,12 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
     let streams = state.streams.clone();
+    let jobs = state.jobs.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<StreamResponse, String> {
         let started = std::time::Instant::now();
+        // A second request for this song waits here, then reuses the first one's result.
+        let job = jobs.get(&format!("audio:{video_id}"));
+        let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let done = |url: String, path: &std::path::Path, via| Ok(StreamResponse {
             url, path: path.to_string_lossy().into_owned(), via, resolve_ms: started.elapsed().as_millis() as u64,
         });
@@ -596,27 +617,35 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
         }
         let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
         let bin = bootstrap::locate(&data_dir).ok_or("yt-dlp is not installed yet")?;
-        // yt-dlp's lookup starts right away, alongside the fast path, so falling back
-        // costs no extra time.
-        let (tx, rx) = std::sync::mpsc::channel();
+        // Both lookups start at once and the first usable answer wins. The fast path used
+        // to get its full timeout before yt-dlp's answer was even looked at, which cost
+        // every song several seconds wherever the fast path does not work.
+        let (tx, rx) = std::sync::mpsc::channel::<(&'static str, Result<stream::StreamInfo, String>)>();
         {
-            let (bin, cache_dir, video_id) = (bin.clone(), cache_dir.clone(), video_id.clone());
-            std::thread::spawn(move || { let _ = tx.send(sidecar::stream_info(&bin, &video_id, &cache_dir)); });
+            let (tx, bin, cache_dir, video_id) = (tx.clone(), bin.clone(), cache_dir.clone(), video_id.clone());
+            std::thread::spawn(move || { let _ = tx.send(("stream", sidecar::stream_info(&bin, &video_id, &cache_dir))); });
         }
-        let fast = app.state::<fast_resolver::FastResolver>()
-            .resolve(&app, &video_id, std::time::Duration::from_secs(6))
-            .and_then(|info| stream::start(&info, &cache_dir, &video_id));
-        let (streamed, via) = match fast {
-            Ok(growing) => (Ok(growing), "fast"),
-            Err(error) => {
-                eprintln!("[stream] {video_id} fast path skipped: {error}");
-                let info = rx.recv_timeout(std::time::Duration::from_secs(45))
-                    .map_err(|_| "yt-dlp stream lookup timed out".to_string()).and_then(|r| r);
-                (info.and_then(|info| stream::start(&info, &cache_dir, &video_id)), "stream")
+        {
+            let (tx, app, video_id) = (tx.clone(), app.clone(), video_id.clone());
+            std::thread::spawn(move || {
+                let found = app.state::<fast_resolver::FastResolver>().resolve(&app, &video_id, std::time::Duration::from_secs(8));
+                let _ = tx.send(("fast", found));
+            });
+        }
+        drop(tx);
+        let deadline = started + std::time::Duration::from_secs(45);
+        let mut streamed: Result<(std::sync::Arc<stream::Growing>, &'static str), String> = Err("no stream found".into());
+        while let Ok((via, found)) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+            match found.and_then(|info| stream::start(&info, &cache_dir, &video_id)) {
+                Ok(growing) => { streamed = Ok((growing, via)); break; }
+                Err(error) => {
+                    eprintln!("[stream] {video_id} {via} path failed: {error}");
+                    streamed = Err(error);
+                }
             }
-        };
+        }
         match streamed {
-            Ok(growing) => {
+            Ok((growing, via)) => {
                 if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
                 let id = media.register_growing(growing.clone());
                 eprintln!("[stream] {video_id} via {via}, playable after {}ms", started.elapsed().as_millis());
@@ -705,7 +734,7 @@ pub fn run() {
             // Use the same spelling as resolved media paths (including Windows'
             // extended path prefix), so exact eviction invalidation matches them.
             let cache_dir = cache_dir.canonicalize()?;
-            app.manage(AppState { media, cache_dir, streams: Default::default() });
+            app.manage(AppState { media, cache_dir, streams: Default::default(), jobs: Default::default() });
 
             // Bring back a saved YouTube session without blocking startup.
             let handle = app.handle().clone();
