@@ -234,7 +234,8 @@ fn parse_answer(message: &str, video: bool) -> Result<StreamInfo, String> {
         headers.push(("User-Agent".to_string(), ua.to_owned()));
     }
     let size = value.get("size").and_then(|v| v.as_u64()).filter(|v| *v > 0);
-    Ok(StreamInfo { url, ext: ext.into(), headers, size, format_id: None })
+    let duration = value.get("duration").and_then(|v| v.as_f64()).filter(|d| d.is_finite() && *d > 0.0);
+    Ok(StreamInfo { url, ext: ext.into(), headers, size, format_id: None, duration })
 }
 
 #[cfg(test)]

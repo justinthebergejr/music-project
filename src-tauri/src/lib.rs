@@ -48,6 +48,8 @@ struct StreamResponse {
     /// or `download` (full yt-dlp fallback).
     via: &'static str,
     resolve_ms: u64,
+    /// The song's length in seconds when the lookup reported it.
+    duration_sec: Option<f64>,
 }
 
 #[derive(serde::Serialize)]
@@ -608,19 +610,20 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
         // A second request for this song waits here, then reuses the first one's result.
         let job = jobs.get(&format!("audio:{video_id}"));
         let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let done = |url: String, path: &std::path::Path, via| Ok(StreamResponse {
+        let done = |url: String, path: &std::path::Path, via, duration_sec: Option<f64>| Ok(StreamResponse {
             url, path: path.to_string_lossy().into_owned(), via, resolve_ms: started.elapsed().as_millis() as u64,
+            duration_sec,
         });
         if let Some(path) = stream::cached_file(&cache_dir, &video_id) {
             let id = media.register(path.clone());
-            return done(media.url_for(&id), &path, "cache");
+            return done(media.url_for(&id), &path, "cache", None);
         }
         {
             let mut active = streams.lock().map_err(|_| "Stream state unavailable")?;
             active.retain(|_, g| !g.failed() && !g.complete());
             if let Some(growing) = active.get(&video_id).cloned() {
                 let id = media.register_growing(growing.clone());
-                return done(media.url_for(&id), &growing.path, "stream");
+                return done(media.url_for(&id), &growing.path, "stream", growing.duration());
             }
         }
         let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
@@ -647,7 +650,12 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
         let mut ytdlp_info: Option<stream::StreamInfo> = None;
         while let Ok((via, found)) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
             if via == "stream" { if let Ok(info) = &found { ytdlp_info = Some(info.clone()); } }
-            match found.and_then(|info| stream::start(&info, &cache_dir, &video_id)) {
+            let started_stream = found.and_then(|info| {
+                let growing = stream::start(&info, &cache_dir, &video_id)?;
+                growing.set_duration(info.duration);
+                Ok(growing)
+            });
+            match started_stream {
                 Ok(growing) => { streamed = Ok((growing, via)); break; }
                 Err(error) => {
                     eprintln!("[stream] {video_id} {via} path failed: {error}");
@@ -660,13 +668,16 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
                 if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
                 let id = media.register_growing(growing.clone());
                 eprintln!("[stream] {video_id} via {via}, playable after {}ms", started.elapsed().as_millis());
-                done(media.url_for(&id), &growing.path, via)
+                done(media.url_for(&id), &growing.path, via, growing.duration())
             }
             Err(error) => {
                 // googlevideo refused our range requests; yt-dlp's own downloader usually
                 // still gets through. Stream its output so the song starts after one chunk.
                 let piped = match &ytdlp_info {
-                    Some(info) => stream::start_piped(&bin, info, &cache_dir, &video_id),
+                    Some(info) => stream::start_piped(&bin, info, &cache_dir, &video_id).map(|growing| {
+                        growing.set_duration(info.duration);
+                        growing
+                    }),
                     None => Err("no yt-dlp stream info".into()),
                 };
                 match piped {
@@ -674,7 +685,7 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
                         if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
                         let id = media.register_growing(growing.clone());
                         eprintln!("[stream] {video_id} via yt-dlp pipe, playable after {}ms", started.elapsed().as_millis());
-                        return done(media.url_for(&id), &growing.path, "pipe");
+                        return done(media.url_for(&id), &growing.path, "pipe", growing.duration());
                     }
                     Err(piped_error) => eprintln!("[stream] {video_id} yt-dlp pipe failed: {piped_error}"),
                 }
@@ -687,7 +698,7 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
                 let resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
                 let path = PathBuf::from(&resolved.path);
                 let id = media.register(path.clone());
-                done(media.url_for(&id), &path, "download")
+                done(media.url_for(&id), &path, "download", Some(resolved.duration).filter(|d| *d > 0.0))
             }
         }
     }).await.map_err(|e| format!("resolver task failed: {e}"))?

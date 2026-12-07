@@ -28,6 +28,7 @@ interface StreamTrackResponse {
   path: string;
   via: 'cache' | 'fast' | 'stream' | 'pipe' | 'download';
   resolveMs: number;
+  durationSec?: number | null;
 }
 
 interface ResolvedSource {
@@ -90,6 +91,13 @@ export async function importLocalTrack(path: string): Promise<Track> {
 const pending = new Map<string, Promise<string>>();
 
 /** PlayerController's resolver. Reuses a recent resolution when one exists. */
+/** Lengths reported by stream lookups, for tracks that came without one. */
+const durations = new Map<string, number>();
+
+export function sourceDuration(trackId: string): number {
+  return durations.get(trackId) ?? 0;
+}
+
 export async function resolveTrackSource(track: Track): Promise<string> {
   const cached = resolvedSources.get(track.id);
   if (cached) return cached.url;
@@ -119,6 +127,7 @@ async function resolveFresh(track: Track, prefetch = false): Promise<string> {
     const result = await invoke<StreamTrackResponse>('stream_track', { videoId, prefetch });
     console.info(`[player] ${result.via} ready in ${result.resolveMs}ms`);
     resolvedSources.set(track.id, { url: result.url, path: result.path ?? null });
+    if (result.durationSec && result.durationSec > 0) durations.set(track.id, result.durationSec);
     return result.url;
   }
 

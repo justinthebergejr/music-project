@@ -27,4 +27,6 @@ export interface PlayerSnapshot {
 export interface PlayerControllerOptions {
   engine: AudioEngine;
   resolveSource: (track: Track) => Promise<string>;
+  /** The source's own length for a track, once resolved, for tracks whose metadata has none. */
+  durationHint?: (track: Track) => number;
 }

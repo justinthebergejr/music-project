@@ -339,6 +339,23 @@ describe('PlayerController', () => {
     await vi.waitFor(() => expect(controller.getSnapshot().track?.id).toBe('yt:b'));
   });
 
+  it('uses the stream lookup length over a doubled element duration when metadata has none', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+      durationHint: () => 356,
+    });
+    const first = makeTrack('yt:a', 0);
+    const second = makeTrack('yt:b');
+    await controller.playTrack(first, [first, second]);
+    Object.defineProperty(audio(), 'duration', { configurable: true, value: 712 });
+    audio().dispatchEvent(new Event('durationchange'));
+    expect(controller.getSnapshot().durationSec).toBe(356);
+    audio().currentTime = 358.5;
+    audio().dispatchEvent(new Event('timeupdate'));
+    await vi.waitFor(() => expect(controller.getSnapshot().track?.id).toBe('yt:b'));
+  });
+
   it('shows the seek target at once and keeps it until the element confirms', async () => {
     const controller = new PlayerController({
       engine: engineArg(fakeEngine()),

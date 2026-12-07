@@ -33,6 +33,9 @@ pub struct StreamInfo {
     pub size: Option<u64>,
     /// yt-dlp's format ID, so the piped fallback downloads exactly this file.
     pub format_id: Option<String>,
+    /// Seconds, as the source reports it. Lets the player catch an element duration that
+    /// is wrong (and songs whose metadata had none).
+    pub duration: Option<f64>,
 }
 
 impl std::fmt::Debug for StreamInfo {
@@ -48,6 +51,8 @@ pub struct Growing {
     pub total: u64,
     state: Mutex<Progress>,
     changed: Condvar,
+    /// The song's length in seconds, when the lookup reported it.
+    duration: std::sync::OnceLock<f64>,
 }
 
 struct Progress {
@@ -68,8 +73,14 @@ impl Growing {
         let chunks = total.div_ceil(CHUNK) as usize;
         Self { path, total, state: Mutex::new(Progress {
             done: vec![false; chunks], taken: vec![false; chunks], wanted: 0, contiguous: 0, failed: false,
-        }), changed: Condvar::new() }
+        }), changed: Condvar::new(), duration: std::sync::OnceLock::new() }
     }
+
+    pub fn set_duration(&self, seconds: Option<f64>) {
+        if let Some(seconds) = seconds.filter(|s| s.is_finite() && *s > 0.0) { let _ = self.duration.set(seconds); }
+    }
+
+    pub fn duration(&self) -> Option<f64> { self.duration.get().copied() }
 
     /// The next chunk for a worker: the first untaken one at or after `wanted`, else the
     /// first untaken one overall. `None` when everything is taken or the download failed.
@@ -548,7 +559,7 @@ mod tests {
         let path = std::env::var("MALICE_STREAM_JSON").expect("MALICE_STREAM_JSON");
         let answer: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let info = StreamInfo { url: answer["url"].as_str().unwrap().into(), ext: "m4a".into(),
-            headers: vec![("User-Agent".into(), answer["ua"].as_str().unwrap().into())], size: answer["size"].as_u64(), format_id: None };
+            headers: vec![("User-Agent".into(), answer["ua"].as_str().unwrap().into())], size: answer["size"].as_u64(), format_id: None, duration: None };
         let dir = temp("live");
         let started = Instant::now();
         let growing = start(&info, &dir, "dQw4w9WgXcQ").unwrap();
@@ -602,7 +613,7 @@ mod tests {
     fn piped_download_plays_while_it_fills_and_checks_its_size() {
         let dir = temp("piped");
         let total = CHUNK * 2 + 123;
-        let info = |size| StreamInfo { url: String::new(), ext: "m4a".into(), headers: vec![], size: Some(size), format_id: Some("140".into()) };
+        let info = |size| StreamInfo { url: String::new(), ext: "m4a".into(), headers: vec![], size: Some(size), format_id: Some("140".into()), duration: None };
         let growing = start_piped(&fake_ytdlp(&dir, total), &info(total), &dir, "aaaaaaaaaaa").unwrap();
         let mut all = Vec::new();
         growing.reader(0, growing.total).unwrap().read_to_end(&mut all).unwrap();
@@ -641,7 +652,7 @@ mod tests {
     #[test]
     fn signed_urls_are_not_printed() {
         let info = StreamInfo { url: "https://rr1.googlevideo.com/?sig=SECRET".into(), ext: "m4a".into(),
-            headers: vec![], size: Some(5), format_id: None };
+            headers: vec![], size: Some(5), format_id: None, duration: None };
         assert!(!format!("{info:?}").contains("SECRET"));
     }
 }

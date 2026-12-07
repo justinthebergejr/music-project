@@ -60,10 +60,12 @@ export class PlayerController {
   private lastLoggedElementDuration = 0;
   private sourceReady = false;
   private rate = 1;
+  private readonly durationHint: (track: Track) => number;
 
   constructor(options: PlayerControllerOptions) {
     this.engine = options.engine;
     this.resolveSource = options.resolveSource;
+    this.durationHint = options.durationHint ?? (() => 0);
     this.element = new Audio();
     this.element.crossOrigin = 'anonymous';
     this.element.preload = 'auto';
@@ -459,7 +461,7 @@ export class PlayerController {
    * (the music-video audio swap) rely on 'ended' alone.
    */
   private watchEnd(): void {
-    const known = this.current?.durationSec ?? 0;
+    const known = this.knownDuration();
     if (this.state !== 'playing' || known <= 0) return;
     const position = this.element.currentTime;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -591,8 +593,17 @@ export class PlayerController {
     return this.repeatMode === 'all' ? 0 : null;
   }
 
+  /** The track's metadata length, else the length its stream lookup reported. */
+  private knownDuration(): number {
+    const track = this.current;
+    if (!track) return 0;
+    if (track.durationSec > 0) return track.durationSec;
+    const hint = this.durationHint(track);
+    return Number.isFinite(hint) && hint > 0 ? hint : 0;
+  }
+
   private refreshDuration(): void {
-    const metadata = this.current?.durationSec ?? 0;
+    const metadata = this.knownDuration();
     const raw = this.element.duration;
     const elementDuration = Number.isFinite(raw) && raw > 0 ? raw : 0;
 

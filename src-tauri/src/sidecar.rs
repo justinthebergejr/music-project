@@ -88,7 +88,7 @@ pub fn resolve_audio(bin: &Path, raw_url: &str, cache_dir: &Path) -> Result<Reso
         "--fragment-retries".into(),
         "2".into(),
         "-f".into(),
-        "bestaudio[ext=m4a]/bestaudio".into(),
+        AUDIO_DOWNLOAD_FORMAT.into(),
         "-o".into(),
         out_template,
         "--print".into(),
@@ -146,10 +146,15 @@ fn ytdlp_cache(media_cache: &Path) -> PathBuf {
     media_cache.parent().unwrap_or(media_cache).join("yt-dlp")
 }
 
+/// AAC-LC first. HE-AAC (format 139, `mp4a.40.5`) signals its SBR layer implicitly, and
+/// WebKit then reports twice the real duration and runs on past the song's end.
+const AUDIO_DOWNLOAD_FORMAT: &str = "bestaudio[ext=m4a][acodec=mp4a.40.2]/bestaudio[ext=m4a][acodec!=mp4a.40.5]/bestaudio[acodec!=mp4a.40.5]/bestaudio";
+const AUDIO_STREAM_FORMAT: &str = "bestaudio[ext=m4a][acodec=mp4a.40.2]/bestaudio[ext=m4a][acodec!=mp4a.40.5]/bestaudio[ext=webm]/bestaudio[acodec!=mp4a.40.5]/bestaudio";
+
 /// Extraction only: where the best audio lives, without downloading it. The download is
 /// done by `stream.rs` so playback can start after the first chunk.
 pub fn stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate::stream::StreamInfo, String> {
-    stream_lookup(bin, video_id, cache_dir, "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio", true)
+    stream_lookup(bin, video_id, cache_dir, AUDIO_STREAM_FORMAT, true)
 }
 
 /// Video only (it plays muted beside the audio element). Format 18 is the last fallback.
@@ -227,7 +232,7 @@ fn stream_lookup_with(bin: &Path, video_id: &str, cache_dir: &Path, format: &str
         "--no-playlist".into(), "--no-warnings".into(), "--skip-download".into(),
         "--socket-timeout".into(), "15".into(),
         "-f".into(), format.into(),
-        "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers,format_id})j".into(),
+        "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers,format_id,duration})j".into(),
     ]).chain(client.into_iter().flat_map(|c| ["--extractor-args".to_owned(), c.to_owned()]))
       .chain(["--".to_owned(), format!("https://www.youtube.com/watch?v={video_id}")]).collect();
     let mut command = Command::new(bin);
@@ -286,7 +291,8 @@ fn parse_stream_output(stdout: &str) -> Result<crate::stream::StreamInfo, String
         .unwrap_or_default();
     let size = value.get("filesize").and_then(|v| v.as_u64()).filter(|v| *v > 0);
     let format_id = text(&value, "format_id");
-    Ok(crate::stream::StreamInfo { url, ext, headers, size, format_id })
+    let duration = value.get("duration").and_then(|v| v.as_f64()).filter(|d| d.is_finite() && *d > 0.0);
+    Ok(crate::stream::StreamInfo { url, ext, headers, size, format_id, duration })
 }
 
 /// One JSON line, independent of object key order or surrounding diagnostic output.

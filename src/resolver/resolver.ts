@@ -33,7 +33,7 @@ const RESULT_URL = 'https://malice-resolver.invalid/';
 const SAFETY_MS = 5 * 60 * 1000;
 
 type Result =
-  | { no: number; ok: true; url: string; mime: string; size: number | null; ua: string; client: string; height?: number }
+  | { no: number; ok: true; url: string; mime: string; size: number | null; ua: string; client: string; height?: number; duration?: number }
   | { no: number; ok: false; error: string };
 
 interface Ready {
@@ -175,6 +175,22 @@ function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
   return compatible[0] ?? null;
 }
 
+/**
+ * AAC-LC (`mp4a.40.2`) first. HE-AAC (itag 139, `mp4a.40.5`) signals SBR implicitly, and
+ * WebKit then reports twice the real duration and plays on past the end.
+ */
+function pickAudioFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
+  const audio = (info.streaming_data?.adaptive_formats ?? []).filter((f) => f.has_audio && !f.has_video
+    && !f.is_type_otf && !(f.drm_families && f.drm_families.length > 0));
+  const lc = audio.filter((f) => (f.mime_type ?? '').startsWith('audio/mp4') && (f.mime_type ?? '').includes('mp4a.40.2'))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+  if (lc[0]) return lc[0];
+  const notHe = audio.filter((f) => !(f.mime_type ?? '').includes('mp4a.40.5'))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+  if (notHe[0]) return notHe[0];
+  return info.chooseFormat({ type: 'audio', quality: 'best', format: 'any' });
+}
+
 async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'audio'): Promise<Result> {
   if (!/^[\w-]{11}$/u.test(videoId)) return { no, ok: false, error: 'invalid video id' };
   const { yt, minter } = await session();
@@ -211,16 +227,13 @@ async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'a
         }
         continue;
       }
-      let format;
-      try {
-        format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'mp4' });
-      } catch {
-        format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'any' });
-      }
+      const format = pickAudioFormat(info);
       const url = await format.decipher(player);
       if (!url) throw new Error('empty URL');
+      const duration = info.basic_info.duration;
       return {
         no, ok: true, url, mime: format.mime_type, client,
+        duration: typeof duration === 'number' && duration > 0 ? duration : undefined,
         size: format.content_length ? Number(format.content_length) : null,
         ua: userAgentFor(client),
       };

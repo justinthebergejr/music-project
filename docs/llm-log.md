@@ -706,3 +706,12 @@ cast in JPEG shadows; inflating it produced a saturated blue or purple. The sour
 has to have chroma ≥ 18, cover ≥ 4% of the pixels and sit between tone 18 and 92, and its
 chroma is lifted by at most 1.6× (capped at 52) rather than forced. Tests cover a grey cover
 with blue-cast shadows and a blue speck (stays silver) and a muted brown cover (stays brown).
+
+## 38. Some songs showed twice their length and played on past the end
+
+Seen on macOS: an 5:56 song showed 11:53. HE-AAC (itag 139, `mp4a.40.5`) signals its SBR
+layer implicitly, and WebKit then reports double the duration. Both lookups now prefer
+AAC-LC (`mp4a.40.2`) and skip HE-AAC when anything else exists. Stream lookups also return
+the source's own length (`durationSec`); the player uses it when the track's metadata has
+none, so a wrong element duration can't stretch the scrubber or keep the end watchdog from
+advancing.
