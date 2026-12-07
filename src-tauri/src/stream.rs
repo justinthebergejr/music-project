@@ -31,6 +31,8 @@ pub struct StreamInfo {
     pub ext: String,
     pub headers: Vec<(String, String)>,
     pub size: Option<u64>,
+    /// yt-dlp's format ID, so the piped fallback downloads exactly this file.
+    pub format_id: Option<String>,
 }
 
 impl std::fmt::Debug for StreamInfo {
@@ -192,14 +194,15 @@ fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Gr
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8))
         .timeout_read(Duration::from_secs(15)).redirects(2).build();
 
-    let (first, total) = fetch_range(&agent, &url, &headers, 0, CHUNK - 1, info.size)?;
+    let (first, total) = fetch_range(&agent, &url, &headers, 0, CHUNK - 1, info.size)
+        .map_err(|error| format!("{error} ({})", url_traits(&url)))?;
     if total == 0 || total > MAX_TOTAL { return Err("unexpected stream size".into()); }
     // Some URLs serve the first range and then answer 403 to the rest. Check a byte past
     // the first chunk now, so the caller can fall back before playback starts and dies.
     if total > CHUNK {
         let probe = (total - 1).min(CHUNK * 2);
         fetch_range(&agent, &url, &headers, probe, probe, Some(total))
-            .map_err(|error| format!("stream rejected after first chunk: {error}"))?;
+            .map_err(|error| format!("stream rejected after first chunk: {error} ({})", url_traits(&url)))?;
     }
 
     let path = cache_dir.join(format!("{video_id}.{}", info.ext));
@@ -253,6 +256,86 @@ fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Gr
         });
     }
     Ok(growing)
+}
+
+/// What a refused URL was like, without anything secret: which IP family it is bound to,
+/// whether it carries a proof-of-origin token, and which client asked for it.
+fn url_traits(url: &url::Url) -> String {
+    let param = |key: &str| url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned());
+    let family = match param("ip") { Some(ip) if ip.contains(':') => "ipv6", Some(_) => "ipv4", None => "no ip" };
+    let client = param("c").filter(|c| c.len() < 32 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or_default();
+    format!("{family}, pot {}, client {client}", if param("pot").is_some() { "yes" } else { "no" })
+}
+
+/// yt-dlp downloads the song itself and pipes it into the cache file, which plays as it
+/// fills. For when googlevideo refuses our own range requests (seen on macOS: HTTP 403 on
+/// both resolvers' URLs) but yt-dlp's downloader still gets through. Needs the exact
+/// format and its size from a yt-dlp lookup; the bytes are checked against that size.
+pub fn start_piped(bin: &Path, info: &StreamInfo, cache_dir: &Path, video_id: &str) -> Result<Arc<Growing>, String> {
+    if !AUDIO_EXTS.contains(&info.ext.as_str()) { return Err("unexpected stream container".into()); }
+    let total = info.size.filter(|size| *size > 0 && *size <= MAX_TOTAL).ok_or("piped stream needs a known size")?;
+    let format = info.format_id.as_deref()
+        .filter(|id| !id.is_empty() && id.len() < 32 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        .ok_or("piped stream needs a format ID")?;
+    if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err("invalid video id".into());
+    }
+    let path = cache_dir.join(format!("{video_id}.{}", info.ext));
+    let marker_path = marker(&path);
+    File::create(&marker_path).map_err(|e| format!("stream marker: {e}"))?;
+    let file = OpenOptions::new().create(true).write(true).truncate(true).open(&path).map_err(|e| format!("stream file: {e}"))?;
+    file.set_len(total).map_err(|e| format!("stream file: {e}"))?;
+
+    let mut child = crate::sidecar::pipe_download(bin, video_id, format, cache_dir)?;
+    let mut stdout = child.stdout.take().ok_or("yt-dlp gave no output")?;
+    let growing = Arc::new(Growing::new(path, total));
+    if let Ok(mut state) = growing.state.lock() { state.taken.iter_mut().for_each(|t| *t = true); }
+
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    {
+        let growing = Arc::clone(&growing);
+        std::thread::spawn(move || {
+            let mut file = file;
+            let mut ready = Some(ready_tx);
+            let mut written = 0u64;
+            let mut buffer = vec![0u8; 256 * 1024];
+            let outcome = loop {
+                let read = match stdout.read(&mut buffer) { Ok(0) => break Ok(()), Ok(n) => n, Err(e) => break Err(e.to_string()) };
+                if written + read as u64 > total { break Err("piped stream larger than expected".into()); }
+                if let Err(e) = file.write_all(&buffer[..read]) { break Err(e.to_string()); }
+                let before = written / CHUNK;
+                written += read as u64;
+                for index in before..(written / CHUNK) { growing.mark_done(index as usize); }
+                if written >= CHUNK.min(total) {
+                    if let Some(tx) = ready.take() { let _ = tx.send(Ok(())); }
+                }
+            };
+            let status = child.wait();
+            let outcome = outcome.and_then(|_| if written == total { Ok(()) } else {
+                Err(format!("piped stream ended at {written} of {total} bytes"))
+            }).and_then(|_| match status { Ok(s) if s.success() => Ok(()), _ => Err("yt-dlp download failed".into()) });
+            match outcome {
+                Ok(()) => {
+                    let last = (total.div_ceil(CHUNK) as usize).saturating_sub(1);
+                    growing.mark_done(last);
+                    let _ = std::fs::remove_file(&marker_path);
+                    if let Some(tx) = ready.take() { let _ = tx.send(Ok(())); }
+                }
+                Err(error) => {
+                    eprintln!("[stream] {}: piped download failed: {error}", growing.path.display());
+                    growing.fail();
+                    let _ = std::fs::remove_file(&growing.path);
+                    let _ = std::fs::remove_file(&marker_path);
+                    if let Some(tx) = ready.take() { let _ = tx.send(Err(error)); }
+                }
+            }
+        });
+    }
+    match ready_rx.recv_timeout(Duration::from_secs(45)) {
+        Ok(Ok(())) => Ok(growing),
+        Ok(Err(error)) => Err(error),
+        Err(_) => { growing.fail(); Err("piped stream timed out".into()) }
+    }
 }
 
 /// Returns the bytes and the total size of the resource.
@@ -391,7 +474,7 @@ mod tests {
         let path = std::env::var("MALICE_STREAM_JSON").expect("MALICE_STREAM_JSON");
         let answer: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let info = StreamInfo { url: answer["url"].as_str().unwrap().into(), ext: "m4a".into(),
-            headers: vec![("User-Agent".into(), answer["ua"].as_str().unwrap().into())], size: answer["size"].as_u64() };
+            headers: vec![("User-Agent".into(), answer["ua"].as_str().unwrap().into())], size: answer["size"].as_u64(), format_id: None };
         let dir = temp("live");
         let started = Instant::now();
         let growing = start(&info, &dir, "dQw4w9WgXcQ").unwrap();
@@ -405,10 +488,46 @@ mod tests {
         assert!(cached_file(&dir, "dQw4w9WgXcQ").is_some());
     }
 
+    /// A stand-in yt-dlp that writes `bytes` bytes to stdout, whatever it is asked.
+    #[cfg(unix)]
+    fn fake_ytdlp(dir: &Path, bytes: u64) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("fake-yt-dlp");
+        std::fs::write(&script, format!("#!/bin/sh\nhead -c {bytes} /dev/zero | tr '\\0' 'a'\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn piped_download_plays_while_it_fills_and_checks_its_size() {
+        let dir = temp("piped");
+        let total = CHUNK * 2 + 123;
+        let info = |size| StreamInfo { url: String::new(), ext: "m4a".into(), headers: vec![], size: Some(size), format_id: Some("140".into()) };
+        let growing = start_piped(&fake_ytdlp(&dir, total), &info(total), &dir, "aaaaaaaaaaa").unwrap();
+        let mut all = Vec::new();
+        growing.reader(0, growing.total).unwrap().read_to_end(&mut all).unwrap();
+        assert_eq!(all.len() as u64, total);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(cached_file(&dir, "aaaaaaaaaaa").is_some(), "complete file is a cache hit");
+        // yt-dlp delivering fewer bytes than its own size: never left as a cache hit.
+        let short = start_piped(&fake_ytdlp(&dir, CHUNK + 10), &info(total), &dir, "bbbbbbbbbbb");
+        if let Ok(growing) = short {
+            let mut sink = Vec::new();
+            assert!(growing.reader(0, growing.total).unwrap().read_to_end(&mut sink).is_err());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(cached_file(&dir, "bbbbbbbbbbb").is_none());
+        // No format or size from yt-dlp: refuse, so the caller does a full download.
+        let mut unknown = info(total);
+        unknown.format_id = None;
+        assert!(start_piped(&fake_ytdlp(&dir, total), &unknown, &dir, "ccccccccccc").is_err());
+    }
+
     #[test]
     fn signed_urls_are_not_printed() {
         let info = StreamInfo { url: "https://rr1.googlevideo.com/?sig=SECRET".into(), ext: "m4a".into(),
-            headers: vec![], size: Some(5) };
+            headers: vec![], size: Some(5), format_id: None };
         assert!(!format!("{info:?}").contains("SECRET"));
     }
 }

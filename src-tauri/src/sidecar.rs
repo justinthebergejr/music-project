@@ -173,7 +173,7 @@ fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str) -> 
         "--no-playlist".into(), "--no-warnings".into(), "--skip-download".into(),
         "--socket-timeout".into(), "15".into(),
         "-f".into(), format.into(),
-        "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers})j".into(),
+        "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers,format_id})j".into(),
         "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
     ];
     let mut command = Command::new(bin);
@@ -190,6 +190,26 @@ fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str) -> 
     parse_stream_output(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// yt-dlp downloading one exact format to stdout, for `stream::start_piped`. Same rules as
+/// every other call here: no shell, no config, `--` before the URL, a validated ID.
+pub fn pipe_download(bin: &Path, video_id: &str, format_id: &str, cache_dir: &Path) -> Result<std::process::Child, String> {
+    let args: Vec<String> = vec![
+        "--no-config".into(), "--cache-dir".into(), ytdlp_cache(cache_dir).to_string_lossy().into_owned(),
+        "--no-playlist".into(), "--no-warnings".into(), "--no-progress".into(), "--quiet".into(),
+        "--socket-timeout".into(), "15".into(), "--retries".into(), "3".into(),
+        "-f".into(), format_id.into(), "-o".into(), "-".into(),
+        "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
+    ];
+    let mut command = Command::new(bin);
+    command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command.spawn().map_err(|e| format!("could not run yt-dlp: {e}"))
+}
+
 fn parse_stream_output(stdout: &str) -> Result<crate::stream::StreamInfo, String> {
     let mut records = stdout.lines().filter_map(|line| line.strip_prefix("MALICE_STREAM="));
     let json = records.next().ok_or("yt-dlp did not report a stream")?;
@@ -203,7 +223,8 @@ fn parse_stream_output(stdout: &str) -> Result<crate::stream::StreamInfo, String
         .map(|map| map.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect())
         .unwrap_or_default();
     let size = value.get("filesize").and_then(|v| v.as_u64()).filter(|v| *v > 0);
-    Ok(crate::stream::StreamInfo { url, ext, headers, size })
+    let format_id = text(&value, "format_id");
+    Ok(crate::stream::StreamInfo { url, ext, headers, size, format_id })
 }
 
 /// One JSON line, independent of object key order or surrounding diagnostic output.

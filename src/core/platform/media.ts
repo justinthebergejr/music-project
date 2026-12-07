@@ -26,7 +26,7 @@ interface ResolvedTrackResponse {
 interface StreamTrackResponse {
   url: string;
   path: string;
-  via: 'cache' | 'fast' | 'stream' | 'download';
+  via: 'cache' | 'fast' | 'stream' | 'pipe' | 'download';
   resolveMs: number;
 }
 

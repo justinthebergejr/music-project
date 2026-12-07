@@ -614,3 +614,21 @@ steps.
 playback rate, at most 250 ms ahead) and never steps back by less than 300 ms.
 
 **Regression test:** existing player tests; visual check on macOS still required.
+
+## 32. On macOS googlevideo refused every range request
+
+**Context:** `stream.rs` progressive download, owner's macOS run after round 2.
+
+**What the code did:** both resolvers' URLs were refused: the fast path's after the first
+1 MiB (`stream rejected after first chunk: stream HTTP 403`), yt-dlp's on the first request.
+Every song then waited for the full yt-dlp download before playing.
+
+**How it was found:** the owner's `dev` log, three lines per song, every song.
+
+**Fix:** `stream::start_piped`: when our own requests are refused, yt-dlp downloads the
+exact format it just looked up (`format_id`, known size) to stdout and the bytes fill the
+cache file as it plays, so playback starts after the first chunk. Size is checked; a short
+or failed pipe never stays as a cache hit. Refusals now log the URL's IP family, whether it
+carries a `pot` token, and the client (no secrets), to find why the direct path is refused.
+
+**Regression test:** `stream::tests::piped_download_plays_while_it_fills_and_checks_its_size`.

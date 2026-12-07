@@ -42,7 +42,8 @@ struct AppState {
 struct StreamResponse {
     url: String,
     path: String,
-    /// `cache`, `fast`, `stream` (yt-dlp lookup) or `download` (full yt-dlp fallback).
+    /// `cache`, `fast`, `stream` (yt-dlp lookup), `pipe` (yt-dlp downloading as it plays)
+    /// or `download` (full yt-dlp fallback).
     via: &'static str,
     resolve_ms: u64,
 }
@@ -635,7 +636,10 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
         drop(tx);
         let deadline = started + std::time::Duration::from_secs(45);
         let mut streamed: Result<(std::sync::Arc<stream::Growing>, &'static str), String> = Err("no stream found".into());
+        // yt-dlp's answer, kept for the piped fallback if our own download is refused.
+        let mut ytdlp_info: Option<stream::StreamInfo> = None;
         while let Ok((via, found)) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+            if via == "stream" { if let Ok(info) = &found { ytdlp_info = Some(info.clone()); } }
             match found.and_then(|info| stream::start(&info, &cache_dir, &video_id)) {
                 Ok(growing) => { streamed = Ok((growing, via)); break; }
                 Err(error) => {
@@ -652,6 +656,21 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
                 done(media.url_for(&id), &growing.path, via)
             }
             Err(error) => {
+                // googlevideo refused our range requests; yt-dlp's own downloader usually
+                // still gets through. Stream its output so the song starts after one chunk.
+                let piped = match &ytdlp_info {
+                    Some(info) => stream::start_piped(&bin, info, &cache_dir, &video_id),
+                    None => Err("no yt-dlp stream info".into()),
+                };
+                match piped {
+                    Ok(growing) => {
+                        if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
+                        let id = media.register_growing(growing.clone());
+                        eprintln!("[stream] {video_id} via yt-dlp pipe, playable after {}ms", started.elapsed().as_millis());
+                        return done(media.url_for(&id), &growing.path, "pipe");
+                    }
+                    Err(piped_error) => eprintln!("[stream] {video_id} yt-dlp pipe failed: {piped_error}"),
+                }
                 eprintln!("[stream] {video_id} falling back to full download: {error}");
                 let url = format!("https://www.youtube.com/watch?v={video_id}");
                 let resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
