@@ -2132,3 +2132,26 @@ h1, h2, h3, p { margin: 0; }
 :root[data-lyrics-size='large'] .lyrics[data-variant='theater'] .lyric-line { font-size: clamp(36px, 4.4vw, 68px); }
 /* Word highlight off: the sung line lights up whole. */
 :root[data-word-fill='off'] .lyric-line[data-state='active'] .lyric-word { background-image: none; color: var(--lit); translate: none; filter: none; }
+
+/* ---- Cover Art Inspired: the cover tints the whole window ---------------------------- */
+.product-shell { isolation: isolate; }
+.shell-backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: var(--window); }
+.shell-backdrop img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(90px) saturate(1.4);
+  opacity: 0.5;
+  transform: scale(1.4);
+  animation: backdrop-in 1100ms ease both;
+}
+.shell-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0d0b0b66, #0d0b0bb3); }
+@keyframes backdrop-in { from { opacity: 0; } }
+.product-shell[data-tinted] .workspace,
+.product-shell[data-tinted] .side-nav,
+.product-shell[data-tinted] .player-panel,
+.product-shell[data-tinted] .mini-player { background: color-mix(in srgb, var(--bg) 62%, transparent); transition: background 400ms ease; }
+.product-shell[data-tinted] .settings-card,
+.product-shell[data-tinted] .search-box { background: color-mix(in srgb, var(--surface) 70%, transparent); }
