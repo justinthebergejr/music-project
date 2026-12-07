@@ -191,8 +191,11 @@ fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Gr
         .filter(|(name, value)| ALLOWED_HEADERS.contains(&name.to_ascii_lowercase().as_str())
             && !value.chars().any(char::is_control) && value.len() < 1024)
         .cloned().collect();
+    // A googlevideo URL is signed for the address that asked for it (`ip=`). Connect over
+    // the same IP family, or the server answers 403 (macOS with IPv6: every URL refused).
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8))
-        .timeout_read(Duration::from_secs(15)).redirects(2).build();
+        .timeout_read(Duration::from_secs(15)).redirects(2)
+        .resolver(SameFamily(bound_family(&url))).build();
 
     let (first, total) = fetch_range(&agent, &url, &headers, 0, CHUNK - 1, info.size)
         .map_err(|error| format!("{error} ({})", url_traits(&url)))?;
@@ -256,6 +259,30 @@ fn start_named(info: &StreamInfo, cache_dir: &Path, stem: &str) -> Result<Arc<Gr
         });
     }
     Ok(growing)
+}
+
+/// The IP family a signed URL is bound to: `Some(true)` for IPv6, `Some(false)` for IPv4.
+fn bound_family(url: &url::Url) -> Option<bool> {
+    let ip = url.query_pairs().find(|(key, _)| key == "ip")?.1;
+    ip.parse::<std::net::IpAddr>().ok().map(|addr| addr.is_ipv6())
+}
+
+/// Resolves normally, then keeps only addresses of the wanted family (all of them if there
+/// are none, so a URL is never made unreachable by this).
+struct SameFamily(Option<bool>);
+
+impl ureq::Resolver for SameFamily {
+    fn resolve(&self, netloc: &str) -> io::Result<Vec<std::net::SocketAddr>> {
+        use std::net::ToSocketAddrs;
+        let all: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.collect();
+        Ok(prefer_family(all, self.0))
+    }
+}
+
+fn prefer_family(all: Vec<std::net::SocketAddr>, v6: Option<bool>) -> Vec<std::net::SocketAddr> {
+    let Some(v6) = v6 else { return all };
+    let matching: Vec<_> = all.iter().copied().filter(|addr| addr.is_ipv6() == v6).collect();
+    if matching.is_empty() { all } else { matching }
 }
 
 /// What a refused URL was like, without anything secret: which IP family it is bound to,
@@ -486,6 +513,21 @@ mod tests {
         assert_eq!(&all[4..8], b"ftyp");
         std::thread::sleep(Duration::from_millis(300));
         assert!(cached_file(&dir, "dQw4w9WgXcQ").is_some());
+    }
+
+    #[test]
+    fn connects_over_the_family_the_url_is_signed_for() {
+        let v6 = url::Url::parse("https://rr1.googlevideo.com/videoplayback?ip=2001%3Adb8%3A%3A1&sig=x").unwrap();
+        let v4 = url::Url::parse("https://rr1.googlevideo.com/videoplayback?ip=203.0.113.7").unwrap();
+        let none = url::Url::parse("https://rr1.googlevideo.com/videoplayback").unwrap();
+        assert_eq!(bound_family(&v6), Some(true));
+        assert_eq!(bound_family(&v4), Some(false));
+        assert_eq!(bound_family(&none), None);
+        let a4: std::net::SocketAddr = "203.0.113.9:443".parse().unwrap();
+        let a6: std::net::SocketAddr = "[2001:db8::9]:443".parse().unwrap();
+        assert_eq!(prefer_family(vec![a4, a6], Some(true)), vec![a6]);
+        assert_eq!(prefer_family(vec![a4, a6], Some(false)), vec![a4]);
+        assert_eq!(prefer_family(vec![a4], Some(true)), vec![a4], "never left with no address");
     }
 
     /// A stand-in yt-dlp that writes `bytes` bytes to stdout, whatever it is asked.

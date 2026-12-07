@@ -632,3 +632,21 @@ or failed pipe never stays as a cache hit. Refusals now log the URL's IP family,
 carries a `pot` token, and the client (no secrets), to find why the direct path is refused.
 
 **Regression test:** `stream::tests::piped_download_plays_while_it_fills_and_checks_its_size`.
+
+## 33. The direct download used the wrong IP family
+
+**Context:** `stream.rs`, after #32's logging.
+
+**What the code did:** googlevideo URLs are signed for the address that requested them
+(`ip=`). On the owner's Mac both resolvers ran over IPv6 (`(ipv6, pot yes, client IOS)` and
+`(ipv6, pot no, client TVHTML5)`), but ureq connects to the first address the system resolver
+returns, which can be IPv4. The server saw a different address and answered 403, and the pipe
+fallback then took ~21 s because yt-dlp extracted the song a second time.
+
+**Fix:** the download agent resolves googlevideo hosts to the URL's own family
+(`SameFamily`, all addresses if none match). The audio lookup saves yt-dlp's info file
+(app-private, swept after an hour) and the pipe loads it with `--load-info-json`, so a
+fallback starts downloading at once. `--print` implies simulate, which skips writing that
+file, so the lookup adds `--no-simulate` with `--skip-download`.
+
+**Regression test:** `stream::tests::connects_over_the_family_the_url_is_signed_for`.

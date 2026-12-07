@@ -149,14 +149,14 @@ fn ytdlp_cache(media_cache: &Path) -> PathBuf {
 /// Extraction only: where the best audio lives, without downloading it. The download is
 /// done by `stream.rs` so playback can start after the first chunk.
 pub fn stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate::stream::StreamInfo, String> {
-    stream_lookup(bin, video_id, cache_dir, "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio")
+    stream_lookup(bin, video_id, cache_dir, "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio", true)
 }
 
 /// Video only (it plays muted beside the audio element). Format 18 is the last fallback.
 /// WebView2 takes H.264 or VP9 up to 1440p. WKWebView gets H.264 MP4 only (max 1080p on
 /// YouTube): progressive VP9 WebM there showed black frames and froze on seeks.
 pub fn video_stream_info(bin: &Path, video_id: &str, cache_dir: &Path) -> Result<crate::stream::StreamInfo, String> {
-    stream_lookup(bin, video_id, cache_dir, VIDEO_FORMAT)
+    stream_lookup(bin, video_id, cache_dir, VIDEO_FORMAT, false)
 }
 
 #[cfg(target_os = "macos")]
@@ -164,18 +164,54 @@ const VIDEO_FORMAT: &str = "bestvideo[height<=1080][vcodec^=avc1][ext=mp4]/bestv
 #[cfg(not(target_os = "macos"))]
 const VIDEO_FORMAT: &str = "bestvideo[height<=1440][vcodec^=avc1][ext=mp4]/bestvideo[height<=1440][vcodec^=vp9][ext=webm]/bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080][ext=webm]/bestvideo[height<=720][ext=mp4]/18";
 
-fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str) -> Result<crate::stream::StreamInfo, String> {
+/// Where an audio lookup leaves yt-dlp's extracted info, so a piped download can start
+/// without extracting again (several seconds). App-private; old files are swept.
+fn lookup_dir(cache_dir: &Path) -> PathBuf {
+    ytdlp_cache(cache_dir).join("lookups")
+}
+
+fn lookup_info(cache_dir: &Path, video_id: &str) -> PathBuf {
+    lookup_dir(cache_dir).join(format!("{video_id}.info.json"))
+}
+
+/// The saved lookup for `video_id`, if it is recent enough that its URLs still work.
+fn fresh_lookup(cache_dir: &Path, video_id: &str) -> Option<PathBuf> {
+    let path = lookup_info(cache_dir, video_id);
+    let age = std::fs::metadata(&path).ok()?.modified().ok()?.elapsed().ok()?;
+    (age < std::time::Duration::from_secs(30 * 60)).then_some(path)
+}
+
+fn sweep_lookups(cache_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(lookup_dir(cache_dir)) else { return };
+    for entry in entries.flatten() {
+        let old = entry.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok())
+            .is_none_or(|age| age > std::time::Duration::from_secs(60 * 60));
+        if old { let _ = std::fs::remove_file(entry.path()); }
+    }
+}
+
+fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str, keep_info: bool) -> Result<crate::stream::StreamInfo, String> {
     if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         return Err("invalid video id".into());
     }
-    let args: Vec<String> = vec![
+    let mut keep: Vec<String> = Vec::new();
+    if keep_info {
+        sweep_lookups(cache_dir);
+        if std::fs::create_dir_all(lookup_dir(cache_dir)).is_ok() {
+            // `--print` implies simulate, which skips writing the info file; `--skip-download`
+            // still keeps the media itself from downloading.
+            keep = vec!["--no-simulate".into(), "--write-info-json".into(), "--no-write-playlist-metafiles".into(), "-o".into(),
+                format!("{}/%(id)s.%(ext)s", lookup_dir(cache_dir).display())];
+        }
+    }
+    let args: Vec<String> = keep.into_iter().chain(vec![
         "--no-config".into(), "--cache-dir".into(), ytdlp_cache(cache_dir).to_string_lossy().into_owned(),
         "--no-playlist".into(), "--no-warnings".into(), "--skip-download".into(),
         "--socket-timeout".into(), "15".into(),
         "-f".into(), format.into(),
         "--print".into(), "MALICE_STREAM=%(.{url,ext,filesize,http_headers,format_id})j".into(),
         "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
-    ];
+    ]).collect();
     let mut command = Command::new(bin);
     command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -193,13 +229,21 @@ fn stream_lookup(bin: &Path, video_id: &str, cache_dir: &Path, format: &str) -> 
 /// yt-dlp downloading one exact format to stdout, for `stream::start_piped`. Same rules as
 /// every other call here: no shell, no config, `--` before the URL, a validated ID.
 pub fn pipe_download(bin: &Path, video_id: &str, format_id: &str, cache_dir: &Path) -> Result<std::process::Child, String> {
+    if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err("invalid video id".into());
+    }
     let args: Vec<String> = vec![
         "--no-config".into(), "--cache-dir".into(), ytdlp_cache(cache_dir).to_string_lossy().into_owned(),
         "--no-playlist".into(), "--no-warnings".into(), "--no-progress".into(), "--quiet".into(),
         "--socket-timeout".into(), "15".into(), "--retries".into(), "3".into(),
         "-f".into(), format_id.into(), "-o".into(), "-".into(),
-        "--".into(), format!("https://www.youtube.com/watch?v={video_id}"),
     ];
+    // Reuse the lookup's extraction when it is fresh: the download starts at once.
+    let mut args = args;
+    match fresh_lookup(cache_dir, video_id) {
+        Some(info) => { args.push("--load-info-json".into()); args.push(info.to_string_lossy().into_owned()); }
+        None => { args.push("--".into()); args.push(format!("https://www.youtube.com/watch?v={video_id}")); }
+    }
     let mut command = Command::new(bin);
     command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
