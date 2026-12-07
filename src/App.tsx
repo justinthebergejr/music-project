@@ -44,6 +44,21 @@ import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
 
+// Helper to adjust hex color brightness
+function adjustBrightness(hex: string, factor: number): string {
+  const color = hex.replace('#', '');
+  const r = parseInt(color.substring(0, 2), 16);
+  const g = parseInt(color.substring(2, 4), 16);
+  const b = parseInt(color.substring(4, 6), 16);
+  
+  const adjusted = (value: number) => {
+    const val = Math.round(value * (1 + factor));
+    return Math.max(0, Math.min(255, val));
+  };
+  
+  return `#${adjusted(r).toString(16).padStart(2, '0')}${adjusted(g).toString(16).padStart(2, '0')}${adjusted(b).toString(16).padStart(2, '0')}`;
+}
+
 function stored(key: string, fallback: boolean): boolean {
   try { const value = localStorage.getItem(key); return value === null ? fallback : value === '1'; } catch { return fallback; }
 }
@@ -170,9 +185,15 @@ export default function App() {
     
     const root = document.documentElement;
     if (colorScheme === 'custom' && customColor) {
-      root.style.setProperty('--accent-color', customColor);
+      root.style.setProperty('--accent', customColor);
+      const softColor = adjustBrightness(customColor, -0.5);
+      const rowColor = adjustBrightness(customColor, -0.7);
+      root.style.setProperty('--accent-soft', softColor);
+      root.style.setProperty('--accent-row', rowColor);
     } else {
-      root.style.setProperty('--accent-color', '#FF664D'); // Default coral
+      root.style.setProperty('--accent', '#FF664D'); // Default coral
+      root.style.setProperty('--accent-soft', '#49302f');
+      root.style.setProperty('--accent-row', '#33201d');
     }
   }, [setupComplete]);
 
@@ -188,9 +209,17 @@ export default function App() {
     // Apply color scheme immediately
     const root = document.documentElement;
     if (state.colorScheme === 'custom' && state.customColor) {
-      root.style.setProperty('--accent-color', state.customColor);
+      root.style.setProperty('--accent', state.customColor);
+      // Also set accent-soft and accent-row variants
+      // Darken the custom color by 50% for soft variant
+      const softColor = adjustBrightness(state.customColor, -0.5);
+      const rowColor = adjustBrightness(state.customColor, -0.7);
+      root.style.setProperty('--accent-soft', softColor);
+      root.style.setProperty('--accent-row', rowColor);
     } else {
-      root.style.setProperty('--accent-color', '#FF664D');
+      root.style.setProperty('--accent', '#FF664D');
+      root.style.setProperty('--accent-soft', '#49302f');
+      root.style.setProperty('--accent-row', '#33201d');
     }
     
     setSetupComplete(true);
@@ -533,7 +562,11 @@ export default function App() {
 
   // Show setup wizard on first run
   if (!setupComplete) {
-    return <Setup onComplete={handleSetupComplete} />;
+    return <Setup 
+      onComplete={handleSetupComplete}
+      account={account}
+      onConnect={() => void account.connect()}
+    />;
   }
 
   // Liked Songs leads the sidebar playlists; the account list may also include it.

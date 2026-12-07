@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import '../styles/setup.css';
+import type { AccountPhase, AccountProfile } from '../core/platform/account';
 
 export interface SetupState {
   colorScheme: 'default' | 'custom' | 'coverArt';
@@ -10,13 +11,20 @@ export interface SetupState {
 
 interface SetupProps {
   onComplete: (state: SetupState) => void;
+  account?: {
+    phase: AccountPhase;
+    busy: boolean;
+    error: string | null;
+    profile: AccountProfile | null;
+  };
+  onConnect?: () => void;
 }
 
-export const Setup: React.FC<SetupProps> = ({ onComplete }) => {
+export const Setup: React.FC<SetupProps> = ({ onComplete, account, onConnect }) => {
   const [step, setStep] = useState<'welcome' | 'signin' | 'complete'>('welcome');
   const [colorScheme, setColorScheme] = useState<'default' | 'custom' | 'coverArt'>('default');
   const [customColor, setCustomColor] = useState<string>('#FF664D'); // Default coral
-  const [signedIn, setSignedIn] = useState(false);
+  const signedIn = account?.phase === 'connected';
 
   const handleColorSchemeChange = (scheme: 'default' | 'custom' | 'coverArt') => {
     setColorScheme(scheme);
@@ -45,9 +53,10 @@ export const Setup: React.FC<SetupProps> = ({ onComplete }) => {
   };
 
   const handleSignIn = async () => {
-    // This will be connected to actual YouTube Music OAuth flow
-    // For now, just mark as signed in
-    setSignedIn(true);
+    // Call the real YouTube Music sign-in
+    if (onConnect) {
+      onConnect();
+    }
   };
 
   const handleStartExploring = () => {
@@ -180,9 +189,10 @@ export const Setup: React.FC<SetupProps> = ({ onComplete }) => {
 
               {!signedIn ? (
                 <>
-                  <button className="btn btn-signin" onClick={handleSignIn}>
-                    🔐 Sign In with Google
+                  <button className="btn btn-signin" onClick={handleSignIn} disabled={account?.busy}>
+                    {account?.busy ? '🔐 Signing in...' : '🔐 Sign In with Google'}
                   </button>
+                  {account?.error && <p style={{ color: '#dc3545', marginTop: '8px' }}>Error: {account.error}</p>}
                   <p className="security-note">
                     Your data is stored securely in OS Keychain and never sent anywhere except
                     to YouTube Music.
@@ -190,10 +200,7 @@ export const Setup: React.FC<SetupProps> = ({ onComplete }) => {
                 </>
               ) : (
                 <div className="signin-success">
-                  <p className="signin-status">✓ Signed in as: [User Name]</p>
-                  <button className="btn btn-secondary" onClick={() => setSignedIn(false)}>
-                    Sign out
-                  </button>
+                  <p className="signin-status">✓ Signed in as: {account?.profile?.name || 'User'}</p>
                 </div>
               )}
             </div>
