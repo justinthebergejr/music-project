@@ -11,7 +11,7 @@
  * Page → Rust: one navigation to `https://malice-resolver.invalid/?d=<json>`, which Rust
  * intercepts and cancels. Rust validates everything it receives.
  */
-import { Innertube, Platform, type Types } from 'youtubei.js/web';
+import { Constants, Innertube, Platform, type Types } from 'youtubei.js/web';
 import { BotGuardClient } from 'bgutils-js/botguard';
 import { WebPoMinter } from 'bgutils-js/webpo';
 import { buildURL, getHeaders } from 'bgutils-js/utils';
@@ -123,6 +123,15 @@ async function probe(videoId: string): Promise<{ client: string; url?: string; e
   return out;
 }
 
+/**
+ * googlevideo checks that a URL is fetched by the client it was issued to. The webview's
+ * own user agent made iOS-client URLs answer 403 after the first chunk (seen on macOS).
+ */
+function userAgentFor(client: string): string {
+  const known = (Constants.CLIENTS as Record<string, { USER_AGENT?: string } | undefined>)[client]?.USER_AGENT;
+  return client.startsWith('WEB') || client === 'MWEB' || client === 'YTMUSIC' || !known ? navigator.userAgent : known;
+}
+
 const MAC = typeof navigator !== 'undefined' && /Mac/u.test(navigator.userAgent);
 
 function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
@@ -179,7 +188,7 @@ async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'a
         const candidate: Result = {
           no, ok: true, url, mime: format.mime_type, client, height: format.height ?? 0,
           size: format.content_length ? Number(format.content_length) : null,
-          ua: navigator.userAgent,
+          ua: userAgentFor(client),
         };
         const height = format.height ?? 0;
         if (height >= 1080) return candidate;
@@ -200,7 +209,7 @@ async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'a
       return {
         no, ok: true, url, mime: format.mime_type, client,
         size: format.content_length ? Number(format.content_length) : null,
-        ua: navigator.userAgent,
+        ua: userAgentFor(client),
       };
     } catch (error) {
       lastError = error;

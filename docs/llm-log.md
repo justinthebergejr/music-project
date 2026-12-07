@@ -650,3 +650,17 @@ fallback starts downloading at once. `--print` implies simulate, which skips wri
 file, so the lookup adds `--no-simulate` with `--skip-download`.
 
 **Regression test:** `stream::tests::connects_over_the_family_the_url_is_signed_for`.
+
+## 34. Fast-path URLs were fetched with the wrong client's user agent
+
+**Context:** `src/resolver/resolver.ts` (hidden fast-path webview).
+
+**What the code did:** whichever InnerTube client produced the stream URL (IOS first in
+`CLIENTS`), the answer carried `navigator.userAgent`, the webview's own UA. googlevideo checks
+that a URL is fetched by the client it was issued to: the owner's macOS log showed
+`stream rejected after first chunk: stream HTTP 403 (ipv4, pot yes, client IOS)`.
+
+**Fix:** `userAgentFor(client)`: the client's own UA from youtubei.js `Constants.CLIENTS`
+for app/TV clients; the webview UA only for web clients.
+
+**Regression test:** none automated (needs live URLs); the 403 log line names the client.
