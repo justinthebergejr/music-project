@@ -38,6 +38,11 @@ import { SearchPage } from './views/pages/SearchPage';
 import { ArtistPage, DiscographyPage } from './views/pages/ArtistPage';
 import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
+import { Setup, type SetupState } from './views/Setup';
+import { Settings, type SettingsState } from './views/Settings';
+import { SpeedControl } from './features/playbackSpeed/SpeedControl';
+import { usePlaybackSpeed } from './features/playbackSpeed/usePlaybackSpeed';
+import { useIsMobile } from './hooks/useIsMobile';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
@@ -73,6 +78,20 @@ export default function App() {
   const [filter, setFilter] = useState<SearchFilter>('all');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [setupComplete, setSetupComplete] = useState(() => {
+    return localStorage.getItem('malice:setup-complete') === 'true';
+  });
+  const [currentSettings, setCurrentSettings] = useState<Partial<SettingsState>>(() => {
+    try {
+      const saved = localStorage.getItem('malice:settings');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  
+  const isMobile = useIsMobile();
+  const { speed: playbackSpeed, changeSpeed } = usePlaybackSpeed(player);
 
   const nav = useNavigation();
   const { route, go } = nav;
@@ -155,6 +174,58 @@ export default function App() {
     const latency = (engine.ctx.outputLatency || 0) + (engine.ctx.baseLatency || 0);
     return Math.max(0, player.currentTime() - latency);
   }, [engine, player]);
+
+  // Apply color scheme from setup or settings
+  useEffect(() => {
+    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
+    const customColor = localStorage.getItem('malice:custom-color');
+    
+    const root = document.documentElement;
+    if (colorScheme === 'custom' && customColor) {
+      root.style.setProperty('--accent-color', customColor);
+    } else {
+      root.style.setProperty('--accent-color', '#FF664D'); // Default coral
+    }
+  }, [setupComplete]);
+
+  // Handle setup completion
+  const handleSetupComplete = useCallback((state: SetupState) => {
+    // Store setup preferences
+    localStorage.setItem('malice:setup-complete', 'true');
+    localStorage.setItem('malice:color-scheme', state.colorScheme);
+    if (state.customColor) {
+      localStorage.setItem('malice:custom-color', state.customColor);
+    }
+    
+    // Apply color scheme immediately
+    const root = document.documentElement;
+    if (state.colorScheme === 'custom' && state.customColor) {
+      root.style.setProperty('--accent-color', state.customColor);
+    } else {
+      root.style.setProperty('--accent-color', '#FF664D');
+    }
+    
+    setSetupComplete(true);
+  }, []);
+
+  // Handle settings save
+  const handleSettingsSave = useCallback((state: SettingsState) => {
+    // Save to localStorage
+    localStorage.setItem('malice:settings', JSON.stringify(state));
+    setCurrentSettings(state);
+    
+    // Apply changes immediately
+    if (state.playbackSpeed !== playbackSpeed) {
+      changeSpeed(state.playbackSpeed);
+    }
+    
+    // Apply color scheme if changed
+    if (state.colorScheme === 'custom' && state.customColor) {
+      document.documentElement.style.setProperty('--accent-color', state.customColor);
+    }
+    
+    setNotice('Settings saved');
+  }, [playbackSpeed, changeSpeed]);
 
   const playingRef = useRef(false);
   playingRef.current = snapshot.state === 'playing';
@@ -489,6 +560,11 @@ export default function App() {
     }
   })();
 
+  // Show setup wizard on first run
+  if (!setupComplete) {
+    return <Setup onComplete={handleSetupComplete} />;
+  }
+
   // Liked Songs leads the sidebar playlists; the account list may also include it.
   const playlists = connected ? [LIKED_SONGS, ...library.sections.playlists.items.filter((item) => item.id !== 'LM')] : [];
 
@@ -528,7 +604,9 @@ export default function App() {
             videoView={videoView} onVideoView={setVideoView}
             onVideoReady={setVideoShown}
             onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
-            onJump={(index) => void player.playQueue(snapshot.queue, index)} />
+            onJump={(index) => void player.playQueue(snapshot.queue, index)}
+            playbackSpeed={playbackSpeed}
+            onPlaybackSpeed={changeSpeed} />
         }
         overlay={<>
           <ContextMenu request={menu} onClose={() => setMenu(null)} />

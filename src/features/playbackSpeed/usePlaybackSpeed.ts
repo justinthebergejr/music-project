@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
+import type { PlayerController } from '../../core/player/PlayerController';
 
 /**
  * Hook for managing audio playback speed
- * Uses native HTML5 audio.playbackRate API
+ * Uses native HTML5 audio.playbackRate API via PlayerController
  */
-export function usePlaybackSpeed(audioElement: HTMLAudioElement | null) {
+export function usePlaybackSpeed(player: PlayerController | null) {
   const [speed, setSpeed] = useState<number>(1.0);
 
   // Load saved speed from localStorage on mount
@@ -16,19 +17,19 @@ export function usePlaybackSpeed(audioElement: HTMLAudioElement | null) {
         setSpeed(1.0);
       } else {
         setSpeed(parsedSpeed);
-        if (audioElement) {
-          audioElement.playbackRate = parsedSpeed;
+        if (player) {
+          player.setPlaybackRate(parsedSpeed);
         }
       }
     }
-  }, [audioElement]);
+  }, [player]);
 
-  // Update audio element when speed changes
+  // Update player when speed changes
   useEffect(() => {
-    if (audioElement) {
-      audioElement.playbackRate = speed;
+    if (player) {
+      player.setPlaybackRate(speed);
     }
-  }, [speed, audioElement]);
+  }, [speed, player]);
 
   const changeSpeed = useCallback((newSpeed: number) => {
     // Validate speed is in allowed range
@@ -42,11 +43,11 @@ export function usePlaybackSpeed(audioElement: HTMLAudioElement | null) {
     // Persist to localStorage
     localStorage.setItem('malice:playback-speed', newSpeed.toString());
 
-    // Apply to audio element
-    if (audioElement) {
-      audioElement.playbackRate = newSpeed;
+    // Apply to player
+    if (player) {
+      player.setPlaybackRate(newSpeed);
     }
-  }, [audioElement]);
+  }, [player]);
 
   return {
     speed,

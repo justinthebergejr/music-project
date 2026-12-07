@@ -1681,3 +1681,125 @@ h1, h2, h3, p { margin: 0; }
 .lyrics[data-variant='panel'] .lyric-line { font-size: 25px; line-height: 1.2; padding: 8px 10px; }
 .lyrics[data-variant='panel'] .lyric-gap[data-state='active'] { font-size: 25px; }
 .lyrics[data-variant='panel'] .lyrics-lines { padding: 22% 10px 50%; }
+
+
+/* ---- Mobile/Responsive Layout (height > width) ---- */
+@media (orientation: portrait) {
+  /* Mobile header - compact layout */
+  .title-bar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .title-bar input {
+    max-width: 200px;
+  }
+
+  /* Hide sidebar on mobile */
+  .sidebar {
+    display: none !important;
+  }
+
+  /* Expand main content to full width */
+  .app-main {
+    flex: 1;
+  }
+
+  /* Player panel stacks below content on mobile */
+  .now-playing {
+    max-width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--separator-color, #2a2a2f);
+  }
+
+  /* Artwork full width on mobile */
+  .track-art {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+  }
+
+  /* Controls centered on mobile */
+  .playback-controls {
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .transport {
+    justify-content: center;
+  }
+
+  /* Volume row wraps on mobile */
+  .volume-row {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  /* Lyrics view adjusted for mobile */
+  .lyrics[data-variant='panel'] .lyric-line {
+    font-size: 20px;
+  }
+
+  .lyrics[data-variant='panel'] .lyric-gap[data-state='active'] {
+    font-size: 20px;
+  }
+
+  /* Tab buttons larger on mobile */
+  .library-tabs {
+    gap: 8px;
+  }
+
+  .library-tabs button {
+    padding: 10px 16px;
+    min-height: 44px;
+  }
+
+  /* Cards adjust to mobile width */
+  .card-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+
+  /* Theater mode adjustments */
+  .theater-controls {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Speed control button adjusts on mobile */
+  .speed-control .speed-button {
+    min-width: 50px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .speed-control .speed-menu {
+    right: -60px;
+    min-width: 150px;
+  }
+}
+
+/* Extra small screens (< 400px) */
+@media (max-width: 400px) {
+  .title-bar {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .title-bar input {
+    max-width: 150px;
+    font-size: 13px;
+  }
+
+  .volume-row {
+    gap: 8px;
+  }
+
+  .playback-controls {
+    gap: 12px;
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+}
+

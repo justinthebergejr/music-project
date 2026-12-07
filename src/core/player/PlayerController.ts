@@ -87,6 +87,16 @@ export class PlayerController {
    */
   currentTime = (): number => (this.sourceReady && Number.isFinite(this.element.currentTime) ? this.element.currentTime : this.position);
 
+  /**
+   * Set playback speed (0.75x, 1.0x, 1.5x, 2.0x, etc)
+   * Uses native HTML5 audio.playbackRate API
+   */
+  setPlaybackRate = (rate: number): void => {
+    if (!this.disposed) {
+      this.element.playbackRate = rate;
+    }
+  };
+
   /** Start a particular occurrence; repeated tracks keep their place in collections. */
   async playQueue(queue: Track[], index = 0): Promise<void> {
     if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;

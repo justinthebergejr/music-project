@@ -17,6 +17,7 @@ import { LyricsView } from './Lyrics';
 import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
 import { useArtworkGradient } from '../features/theme/useArtworkGradient';
+import { SpeedControl } from '../features/playbackSpeed/SpeedControl';
 import type { MusicItem } from '../core/music/types';
 import { MusicVideo } from './MusicVideo';
 import type { VideoStatus } from '../features/player/useMusicVideo';
@@ -78,6 +79,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
+  playbackSpeed = 1.0, onPlaybackSpeed,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -105,6 +107,9 @@ export function NowPlaying({
   onVideoView?: (view: VideoView) => void;
   onVideoReady?: (url: string) => void;
   onVideoFailed?: (url: string) => void;
+  /** Playback speed (0.75x, 1.0x, 1.5x, 2.0x) */
+  playbackSpeed?: number;
+  onPlaybackSpeed?: (speed: number) => void;
 }) {
   const { track, state, positionSec, durationSec, shuffle, repeat, error, queue, index } = snapshot;
   const music = useMusic();
@@ -361,6 +366,12 @@ export function NowPlaying({
             style={progressStyle(volume)} aria-valuetext={`${Math.round(volume * 100)}%`}
             onChange={(event) => onVolume(Number(event.target.value))} />
           <Icon name="volume-high" />
+          {onPlaybackSpeed && (
+            <SpeedControl 
+              currentSpeed={playbackSpeed} 
+              onSpeedChange={onPlaybackSpeed}
+            />
+          )}
         </div>
         {error && <p className="playback-error" role="alert">{error.message}</p>}
         {onSheet && (
