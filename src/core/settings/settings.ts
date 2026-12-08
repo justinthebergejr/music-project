@@ -7,8 +7,6 @@
 export type ColorScheme = 'default' | 'custom' | 'artwork';
 export type MotionSetting = 'system' | 'reduce';
 export type ThemeMode = 'dark' | 'light' | 'system';
-export const VISUALIZERS = ['off', 'bars', 'wave', 'radial', 'particles'] as const;
-export type VisualizerStyle = (typeof VISUALIZERS)[number];
 export const CROSSFADES = [0, 2, 4, 6, 8, 10, 12] as const;
 export const EQ_PRESETS: Record<string, number[]> = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -60,8 +58,6 @@ export interface Settings {
   eqGains: number[];
   eqPreset: string | null;
   eqOn: boolean;
-  /** Immersive mode's visualizer. */
-  visualizer: VisualizerStyle;
   /** Discord "Listening to" status, under this Discord application's ID. */
   discordRpc: boolean;
   discordAppId: string;
@@ -88,7 +84,6 @@ export const DEFAULT_SETTINGS: Settings = {
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   eqPreset: 'Flat',
   eqOn: true,
-  visualizer: 'bars',
   discordRpc: false,
   discordAppId: '',
   lastfm: false,
@@ -125,7 +120,6 @@ export function parseSettings(raw: unknown): Settings {
     eqPreset: typeof value.eqPreset === 'string' && value.eqPreset in EQ_PRESETS ? value.eqPreset
       : value.eqPreset === null ? null : DEFAULT_SETTINGS.eqPreset,
     eqOn: value.eqOn !== false,
-    visualizer: pick(value.visualizer, VISUALIZERS, DEFAULT_SETTINGS.visualizer),
     discordRpc: value.discordRpc === true,
     discordAppId: typeof value.discordAppId === 'string' && /^\d{0,24}$/u.test(value.discordAppId.trim())
       ? value.discordAppId.trim() : '',

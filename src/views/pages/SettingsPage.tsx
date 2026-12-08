@@ -3,8 +3,7 @@ import type { AccountPhase, AccountProfile } from '../../core/platform/account';
 import { musixmatchTokenSaved, saveMusixmatchToken } from '../../core/platform/accountActions';
 import { cacheStats } from '../../core/platform/cache';
 import {
-  CACHE_SIZES_MB, CROSSFADES, SPEEDS, UI_SCALES, VISUALIZERS, type LyricsProvider, type ProviderSetting, type Settings,
-  type VisualizerStyle,
+  CACHE_SIZES_MB, CROSSFADES, SPEEDS, UI_SCALES, type LyricsProvider, type ProviderSetting, type Settings,
 } from '../../core/settings/settings';
 import { EqualizerDialog } from '../EqualizerDialog';
 import { IntegrationsSection } from './IntegrationsSettings';
@@ -13,21 +12,16 @@ import { customPalette } from '../../core/theme/tokens';
 import { Icon, type IconName } from '../Icon';
 import { Artwork, Segmented, SelectMenu } from '../media';
 
-type Section = 'playback' | 'audio' | 'lyrics' | 'appearance' | 'immersive' | 'integrations' | 'account';
+type Section = 'playback' | 'audio' | 'lyrics' | 'appearance' | 'integrations' | 'account';
 
 const SECTIONS: { id: Section; label: string; icon: IconName }[] = [
   { id: 'playback', label: 'Playback', icon: 'play' },
   { id: 'audio', label: 'Sound', icon: 'sliders' },
   { id: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
   { id: 'appearance', label: 'Appearance', icon: 'palette' },
-  { id: 'immersive', label: 'Immersive', icon: 'immersive' },
   { id: 'integrations', label: 'Integrations', icon: 'plug' },
   { id: 'account', label: 'Account & about', icon: 'user' },
 ];
-
-const VISUALIZER_LABELS: Record<VisualizerStyle, string> = {
-  off: 'Off', bars: 'Bars', wave: 'Waveform', radial: 'Radial', particles: 'Particles',
-};
 
 const ACCENTS = ['#ff664d', '#8b5cf6', '#2a9d8f', '#e0a030', '#e0336b'];
 
@@ -87,7 +81,10 @@ export interface SettingsPageProps {
   toolchainVersion: string | null; onUpdateToolchain: () => void;
   onClearCache: () => Promise<void>;
   appVersion: string | null;
-  visualizer: ReactNode; equalizer: ReactNode; source: ReactNode; diagnostics: ReactNode;
+  /** Developer test panels; no longer shown. */
+  visualizer?: ReactNode; equalizer?: ReactNode; source?: ReactNode; diagnostics?: ReactNode;
+  /** Third-party license notices, shown under About. */
+  licenses?: string;
 }
 
 /** Settings, in four sections with their own sub-navigation. */
@@ -109,7 +106,6 @@ export function SettingsPage(props: SettingsPageProps) {
         {section === 'audio' && <AudioSection {...props} />}
         {section === 'lyrics' && <LyricsSection {...props} />}
         {section === 'appearance' && <AppearanceSection {...props} />}
-        {section === 'immersive' && <ImmersiveSection {...props} />}
         {section === 'integrations' && <IntegrationsSection settings={props.settings} onChange={props.onChange} nativeAvailable={props.nativeAvailable} />}
         {section === 'account' && <AccountSection {...props} />}
       </div>
@@ -166,44 +162,6 @@ function AudioSection({ settings, onChange, nativeAvailable }: SettingsPageProps
       {eqOpen && <EqualizerDialog settings={settings} onChange={onChange} onClose={() => setEqOpen(false)} />}
     </>
   );
-}
-
-function ImmersiveSection({ settings, onChange }: SettingsPageProps) {
-  return (
-    <>
-      <Group label="Immersive mode">
-        <p className="settings-note">Theater for songs: big artwork, lyrics and a visualizer that moves with the music. Open it from the player's Theater button.</p>
-        <div className="visualizer-picker" role="radiogroup" aria-label="Visualizer">
-          {VISUALIZERS.map((style) => (
-            <button key={style} type="button" role="radio" aria-checked={settings.visualizer === style}
-              className="visualizer-choice" data-style={style} onClick={() => onChange({ visualizer: style })}>
-              <span className="visualizer-thumb" aria-hidden="true"><VisualizerThumb style={style} /></span>
-              <span>{VISUALIZER_LABELS[style]}</span>
-            </button>
-          ))}
-        </div>
-      </Group>
-    </>
-  );
-}
-
-/** A tiny still of each visualizer for the picker. */
-function VisualizerThumb({ style }: { style: VisualizerStyle }) {
-  const heights = [0.35, 0.6, 0.85, 0.55, 0.95, 0.7, 0.45, 0.8, 0.5, 0.3];
-  if (style === 'off') return <svg viewBox="0 0 100 60"><circle cx="50" cy="30" r="14" className="thumb-dim" /></svg>;
-  if (style === 'bars') {
-    return <svg viewBox="0 0 100 60">{heights.map((h, i) => <rect key={i} x={6 + i * 9} y={56 - h * 48} width="6" height={h * 48} rx="2" />)}</svg>;
-  }
-  if (style === 'wave') return <svg viewBox="0 0 100 60"><path d="M2 30 C12 6 20 54 30 30 S48 8 58 30 S76 50 86 30 S96 18 98 30" /></svg>;
-  if (style === 'radial') {
-    return <svg viewBox="0 0 100 60">{heights.concat(heights).map((h, i) => {
-      const a = (i / 20) * Math.PI * 2;
-      const r1 = 12; const r2 = 12 + h * 14;
-      return <line key={i} x1={50 + Math.cos(a) * r1} y1={30 + Math.sin(a) * r1} x2={50 + Math.cos(a) * r2} y2={30 + Math.sin(a) * r2} />;
-    })}</svg>;
-  }
-  return <svg viewBox="0 0 100 60">{[[20, 18, 3], [35, 40, 2], [52, 22, 4], [66, 44, 2.5], [80, 16, 3], [44, 52, 2], [88, 38, 2]].map(([x, y, r], i) =>
-    <circle key={i} cx={x} cy={y} r={r} />)}</svg>;
 }
 
 function LyricsSection({ settings, onChange, nativeAvailable }: SettingsPageProps) {
@@ -282,7 +240,7 @@ function AppearanceSection({ settings, onChange, navExpanded, onNavExpanded, onR
 
 function AccountSection(props: SettingsPageProps) {
   const { phase, profile, busy, nativeAvailable, onConnect, onDisconnect, settings, onChange,
-    toolchainVersion, onUpdateToolchain, onClearCache, appVersion, source, diagnostics, visualizer, equalizer } = props;
+    toolchainVersion, onUpdateToolchain, onClearCache, appVersion, licenses } = props;
   const [used, setUsed] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
   useEffect(() => {
@@ -325,12 +283,12 @@ function AccountSection(props: SettingsPageProps) {
         <Row title="yt-dlp" hint={toolchainVersion ? `Version ${toolchainVersion}` : 'Not installed yet'}>
           <button type="button" className="button-tonal" onClick={onUpdateToolchain} disabled={!nativeAvailable}>Update</button>
         </Row>
-      </Group>
-      <Group label="Advanced">
-        <div className="settings-block">{source}</div>
-        <div className="settings-block">{visualizer}</div>
-        <div className="settings-block">{equalizer}</div>
-        <div className="settings-block settings-diagnostics">{diagnostics}</div>
+        {licenses && (
+          <details className="settings-licenses">
+            <summary>Open-source licenses</summary>
+            <pre>{licenses}</pre>
+          </details>
+        )}
       </Group>
     </>
   );

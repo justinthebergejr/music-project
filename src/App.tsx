@@ -653,6 +653,7 @@ export default function App() {
             await cacheEvict(0, keepPathsForTrack(snapshot.track));
             setNotice('Cache cleared');
           }}
+          licenses={musicNotices}
           visualizer={<VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />}
           equalizer={<EqPanel gains={eq} onChange={updateBand} />}
           source={<SourcePanel url={url} onUrlChange={setUrl} onResolve={() => void resolveYouTube(url)}
@@ -728,7 +729,6 @@ export default function App() {
       onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
       onJump={(index) => void player.playQueue(snapshot.queue, index)}
       onClearQueue={() => player.clearUpcoming()}
-      visualizer={settings.visualizer} onVisualizer={(visualizer) => changeSettings({ visualizer })}
       liked={connected ? rating === 'like' : null}
       onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined}
       onAddToPlaylist={connected && song?.source === 'youtube' ? () => {
