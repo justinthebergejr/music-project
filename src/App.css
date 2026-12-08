@@ -2721,3 +2721,9 @@ h1, h2, h3, p { margin: 0; }
 .tab-bar .nav-item[aria-current='page'] .nav-label { font-weight: 700; }
 .product-shell[data-layout='compact'] .song-columns { grid-auto-columns: 86%; scroll-snap-type: x mandatory; }
 .product-shell[data-layout='compact'] .song-tile { scroll-snap-align: start; }
+
+/* Phones: keep clear of the notch / Dynamic Island and the home indicator. env() is 0 on
+   desktop, so this only takes effect where the system reports a safe area. */
+.product-shell[data-layout='compact'] { padding-top: env(safe-area-inset-top); padding-left: max(var(--gap), env(safe-area-inset-left)); padding-right: max(var(--gap), env(safe-area-inset-right)); }
+.product-shell[data-layout='compact'] .player-panel { padding-top: max(var(--gap), env(safe-area-inset-top)); padding-bottom: max(var(--gap), env(safe-area-inset-bottom)); }
+.setup { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
