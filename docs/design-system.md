@@ -53,11 +53,11 @@ setup screen) write it as CSS variables. Text and hairlines stay neutral across 
 
 Default and Custom Color retain their solid charcoal surfaces. **Cover Art Inspired**
 uses a near-black `--window` (`#060708`) and four heavily blurred radial blobs, using at
-most three characteristic artwork hues. Darker covers use OKLCH L 0.35–0.48 and
-target C 0.14–0.20 before hue-preserving gamut mapping. Light artwork gets brighter
-blobs with chroma proportional to the original color. On single-hue covers with
-prominent dark ink, one blob keeps that dark tone. Dark amber needs lower chroma to remain amber
-on sRGB displays rather than clipping into red. Each blob spans 84% of the width and
+most three characteristic artwork hues. Blobs use OKLCH L 0.35–0.48 and keep each
+color's saturation (chroma relative to lightness) with a modest lift (×1.35, less for pale
+colors), capped at C 0.18. Never a chroma floor: beige, skin and khaki covers stay muted
+browns instead of turning saturated orange or olive. On single-hue covers with prominent
+dark ink, one blob keeps that dark tone. Each blob spans 84% of the width and
 85% of the height, with a broad center and 82% opacity. A static
 2.5% monochrome grain layer prevents banding. The shared `AmbientBackground` fills the
 client, compact player sheet, theater and fullscreen. In theater, fade the covered
@@ -88,12 +88,14 @@ Color retain their existing control treatment.
 ## Artwork palette pipeline
 
 The pipeline samples artwork once at 64×64 and uses Celebi quantization to find up to
-six dominant colors. Cover Art Inspired ranks them by chroma × square-root population
+sixteen dominant colors (fewer clusters averaged neighbours into hues the cover lacks). Cover Art Inspired ranks them by chroma × square-root population
 share, capping the scoring chroma at 0.16 so a saturated logo cannot dominate by
 vibrancy alone. Background hues need at least one-sixth the area of the largest
 eligible color. Gray/muddy clusters, tiny specks (under 2.5%), near-black pixels and white
 highlights do not set the accent. Pale colors with meaningful chroma remain eligible. Ambient roles favor the deepest rich hues with hue separation;
-primary and scrubber roles derive from the most characteristic vibrant hue. Monochrome
+primary and scrubber roles derive from the most characteristic vibrant hue. Within a
+chosen hue (±18°) the purest cluster holding at least a quarter of its share is used, not
+the one mixed with shadow. The primary keeps the cover's chroma (×1.25 at most, no floor). Monochrome
 artwork gets truly neutral gray, never a generic cool-blue fallback. The older Tonal
 Spot helper remains independent. Missing or unreadable artwork gives white. Pending covers keep
 the last displayed palette; cancelled requests cannot apply late colors. Clearing artwork

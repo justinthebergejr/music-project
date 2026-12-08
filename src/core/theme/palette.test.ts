@@ -156,3 +156,30 @@ it('retains bright pastels above the old white-highlight cutoff', async () => {
     expect(oklchFromHex(palette.accent).c).toBeGreaterThan(0.05);
   }
 });
+
+it('keeps a muted beige cover muted instead of turning it saturated orange', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const palette = vividPaletteFromPixels(cover([
+    { rgb: [214, 184, 150], count: 700 }, { rgb: [120, 96, 74], count: 300 },
+  ]));
+  const beige = oklchFromHex('#d6b896');
+  const brown = oklchFromHex('#78604a');
+  expect(oklchFromHex(palette.accent).c).toBeLessThanOrEqual(beige.c * 1.26);
+  // Every wash keeps roughly the cover's own saturation (chroma relative to lightness).
+  const coverSaturation = Math.max(beige.c / beige.l, brown.c / brown.l);
+  const blobs = palette.gradient!.map((blob) => blob.slice(6, -1).split(' ').map(Number));
+  for (const [l, c] of blobs) expect(c / l).toBeLessThanOrEqual(coverSaturation * 1.36);
+});
+
+it('takes the purest cluster of the main hue, not the one mixed with shadow', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const palette = vividPaletteFromPixels(cover([
+    { rgb: [70, 40, 95], count: 600 }, { rgb: [110, 40, 170], count: 250 }, { rgb: [10, 8, 12], count: 150 },
+  ]));
+  const pure = oklchFromHex('#6e28aa');
+  const muddy = oklchFromHex('#46285f');
+  const accent = oklchFromHex(palette.accent);
+  expect(Math.abs(accent.h - pure.h)).toBeLessThan(6);
+  const blobs = palette.gradient!.map((blob) => blob.slice(6, -1).split(' ').map(Number));
+  expect(Math.max(...blobs.map(([l, c]) => c / l))).toBeGreaterThan((muddy.c / muddy.l) * 1.15);
+});
