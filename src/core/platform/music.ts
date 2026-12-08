@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './bridge';
 import { safeArtworkUrl } from '../library/artwork';
 import type { ArtistLink } from '../library/types';
 import type {

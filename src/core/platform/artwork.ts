@@ -1,4 +1,5 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke } from './bridge';
+import { hasBackend } from './runtime';
 import { safeArtworkUrl } from '../library/artwork';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -8,7 +9,7 @@ export async function readArtwork(url: string, signal: AbortSignal): Promise<Uin
   const safe = safeArtworkUrl(url);
   if (!safe) throw new Error('Unsupported artwork');
   let bytes: ArrayBuffer;
-  if (isTauri()) {
+  if (hasBackend()) {
     bytes = await invoke<ArrayBuffer>('artwork_read', { url: safe });
   } else {
     const response = await fetch(safe, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });

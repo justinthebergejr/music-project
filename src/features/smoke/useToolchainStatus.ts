@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ensureToolchain, onToolchainStatus, type ToolchainStatus } from '../../core/platform/toolchain';
-import { isTauri } from '../../core/platform/runtime';
+import { hasBackend, isWeb } from '../../core/platform/runtime';
 
 /**
  * Launch-time toolchain bootstrap.
@@ -24,7 +24,7 @@ export function useToolchainStatus(
   );
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!hasBackend()) return;
     let unlisten: (() => void) | null = null;
     let cancelled = false;
 
@@ -61,8 +61,16 @@ export function useToolchainStatus(
     };
   }, [apply, onNote]);
 
+  // The web server installs yt-dlp itself at start and sends no progress events: ask
+  // again every few seconds until it is ready.
+  useEffect(() => {
+    if (!isWeb() || status?.phase === 'ready') return;
+    const timer = window.setInterval(() => { void ensureToolchain(false).then(apply).catch(() => undefined); }, 4000);
+    return () => window.clearInterval(timer);
+  }, [apply, status?.phase]);
+
   const recheck = useCallback(() => {
-    if (!isTauri()) return;
+    if (!hasBackend()) return;
     void ensureToolchain(true).then(apply).catch((error) => {
       apply({ phase: 'error', version: null, path: null, detail: String(error), received: 0, total: 0 });
     });

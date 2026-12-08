@@ -81,7 +81,7 @@ pub(crate) struct SessionCopy {
 
 impl SessionCopy {
     pub(crate) fn auth(&self) -> crate::music::Auth<'_> {
-        crate::music::Auth { cookie: &self.cookie, sapisid: &self.sapisid }
+        crate::music::Auth::Cookie { cookie: &self.cookie, sapisid: &self.sapisid }
     }
 }
 

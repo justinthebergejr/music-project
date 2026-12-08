@@ -17,11 +17,14 @@ use ytmapi_rs::query::{
 
 const ORIGIN: &str = "https://music.youtube.com";
 
-/// The signed-in session, borrowed for one request. Built only by `account.rs`.
+/// The signed-in session, borrowed for one request: the desktop app's Google cookies
+/// (built only by `account.rs`), or a Google OAuth access token (the web server, whose
+/// listener signs in with a device code).
 #[derive(Clone, Copy)]
-pub(crate) struct Auth<'a> {
-    pub cookie: &'a str,
-    pub sapisid: &'a str,
+pub(crate) enum Auth<'a> {
+    Cookie { cookie: &'a str, sapisid: &'a str },
+    #[allow(dead_code)]
+    Bearer(&'a str),
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -1092,14 +1095,22 @@ pub(crate) fn post(endpoint: &str, mut body: serde_json::Map<String, serde_json:
     if let Some(auth) = auth {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| "Music unavailable")?.as_secs();
-        request = request.set("Cookie", auth.cookie).set("Authorization", &sapisid_hash(auth.sapisid, now))
-            .set("X-Origin", ORIGIN).set("X-Goog-AuthUser", "0");
+        request = match auth {
+            Auth::Cookie { cookie, sapisid } => request.set("Cookie", cookie)
+                .set("Authorization", &sapisid_hash(sapisid, now)).set("X-Goog-AuthUser", "0"),
+            Auth::Bearer(token) => request.set("Authorization", &format!("Bearer {token}"))
+                .set("X-Goog-Request-Time", &now.to_string()),
+        }.set("X-Origin", ORIGIN);
     }
     if let Some(cursor) = cursor {
         request = request.query("continuation", cursor).query("ctoken", cursor);
     }
     let response = request.send_string(&serde_json::Value::Object(body).to_string())
         .map_err(|error| match error {
+            // An expired OAuth token is refused outright (cookies get a signed-out page).
+            ureq::Error::Status(401, _) if matches!(auth, Some(Auth::Bearer(_))) => "Sign-in expired",
+            // An expired OAuth token is refused outright (cookies get a signed-out page).
+            ureq::Error::Status(401, _) if matches!(auth, Some(Auth::Bearer(_))) => "Sign-in expired",
             ureq::Error::Status(429, _) => "Music rate limited",
             ureq::Error::Status(401 | 403, _) => "Music access unavailable",
             _ => "Music unavailable",

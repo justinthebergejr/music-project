@@ -31,3 +31,7 @@ cache/
 *.njsproj
 *.sln
 *.sw?
+
+# Web server build output and its data (yt-dlp, media cache)
+server/target/
+malice-data/

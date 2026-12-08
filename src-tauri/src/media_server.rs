@@ -42,6 +42,9 @@ impl Entry {
 #[derive(Clone)]
 pub struct MediaServer {
     port: u16,
+    /// Set when another server routes `/m/...` here (the web server); URLs are then
+    /// relative to it instead of pointing at our own loopback port.
+    base: Option<String>,
     token: String,
     files: Arc<Mutex<HashMap<String, Entry>>>,
 }
@@ -60,7 +63,7 @@ impl MediaServer {
         getrandom::fill(&mut raw).map_err(io::Error::other)?;
         let token = to_hex(&raw);
 
-        let media = Self { port, token, files: Arc::new(Mutex::new(HashMap::new())) };
+        let media = Self { port, base: None, token, files: Arc::new(Mutex::new(HashMap::new())) };
         let worker = media.clone();
 
         thread::Builder::new()
@@ -68,6 +71,16 @@ impl MediaServer {
             .spawn(move || worker.serve(server))?;
 
         Ok(media)
+    }
+
+    /// No listener of its own: the caller's HTTP server hands `/m/...` requests to
+    /// [`MediaServer::handle`], and URLs are `<base>/m/<token>/<id>`.
+    #[allow(dead_code)]
+    pub fn embedded(base: &str) -> io::Result<Self> {
+        let mut raw = [0u8; 24];
+        getrandom::fill(&mut raw).map_err(io::Error::other)?;
+        Ok(Self { port: 0, base: Some(base.trim_end_matches('/').to_owned()), token: to_hex(&raw),
+            files: Arc::new(Mutex::new(HashMap::new())) })
     }
 
     /// Register a file on disk and return the opaque id used to address it.
@@ -91,7 +104,10 @@ impl MediaServer {
     }
 
     pub fn url_for(&self, id: &str) -> String {
-        format!("http://127.0.0.1:{}/m/{}/{}", self.port, self.token, id)
+        match &self.base {
+            Some(base) => format!("{base}/m/{}/{}", self.token, id),
+            None => format!("http://127.0.0.1:{}/m/{}/{}", self.port, self.token, id),
+        }
     }
 
     /// Drop ids whose files no longer exist.
@@ -126,7 +142,7 @@ impl MediaServer {
         }
     }
 
-    fn handle(&self, request: tiny_http::Request) -> io::Result<()> {
+    pub fn handle(&self, request: tiny_http::Request) -> io::Result<()> {
         if request.method() != &Method::Get && request.method() != &Method::Head {
             return respond(request, StatusCode(405), vec![]);
         }

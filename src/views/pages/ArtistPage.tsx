@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { hasBackend } from '../../core/platform/runtime';
 import { useArtistLogo } from '../../features/music/useArtistLogo';
 import { useEffect, useRef, useState } from 'react';
 import type { MusicArtist, MusicItem } from '../../core/music/types';
@@ -21,7 +21,7 @@ export function ArtistPage({ id, title, onDiscography }: {
   const music = useMusic();
   const { data: artist, busy, error, retry } = useArtist(id);
   // Channels (no artist page on Fanart.tv) keep their text name.
-  const logo = useArtistLogo(artist && artist.kind !== 'channel' ? artist.id : null, artist?.name ?? null, isTauri());
+  const logo = useArtistLogo(artist && artist.kind !== 'channel' ? artist.id : null, artist?.name ?? null, hasBackend());
   const [releases, setReleases] = useState<Releases>('albums');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [aboutClamped, setAboutClamped] = useState(false);

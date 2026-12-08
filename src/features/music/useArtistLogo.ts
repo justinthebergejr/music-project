@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../core/platform/bridge';
 import { useEffect, useState } from 'react';
 
 /** Blob URLs of logos already fetched this session (null: the artist has none). */

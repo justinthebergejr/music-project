@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './bridge';
 import { localTrackId, videoIdFromTrackId, youtubeTrackId } from '../library/ids';
 import type { Track } from '../library/types';
 import { safeArtworkUrl } from '../library/artwork';

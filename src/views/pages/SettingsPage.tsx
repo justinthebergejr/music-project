@@ -9,6 +9,7 @@ import { EqualizerDialog } from '../EqualizerDialog';
 import { IntegrationsSection } from './IntegrationsSettings';
 import { openSoundSettings } from '../../features/integrations/integrations';
 import { customPalette } from '../../core/theme/tokens';
+import { isTauri } from '../../core/platform/runtime';
 import { Icon, type IconName } from '../Icon';
 import { Artwork, Segmented, SelectMenu } from '../media';
 
@@ -91,11 +92,13 @@ export interface SettingsPageProps {
 export function SettingsPage(props: SettingsPageProps) {
   const [section, setSection] = useState<Section>('playback');
   const current = SECTIONS.find((entry) => entry.id === section)!;
+  // Discord and Last.fm talk to this computer's apps and keychain: desktop only.
+  const sections = isTauri() ? SECTIONS : SECTIONS.filter((entry) => entry.id !== 'integrations');
   return (
     <div className="page settings-page">
       <nav className="settings-nav" aria-label="Settings sections">
         <h1>Settings</h1>
-        {SECTIONS.map((entry) => (
+        {sections.map((entry) => (
           <button key={entry.id} type="button" aria-current={entry.id === section ? 'page' : undefined}
             onClick={() => setSection(entry.id)}><Icon name={entry.icon} />{entry.label}</button>
         ))}
@@ -145,10 +148,10 @@ function AudioSection({ settings, onChange, nativeAvailable }: SettingsPageProps
   return (
     <>
       <Group label="Output">
-        <Row title="Output device" hint="Malice plays through the system output. Pick the speaker or headphones in your system's Sound settings.">
+        {isTauri() && <Row title="Output device" hint="Malice plays through the system output. Pick the speaker or headphones in your system's Sound settings.">
           <button type="button" className="button-tonal" disabled={!nativeAvailable}
             onClick={() => void openSoundSettings().catch(() => undefined)}>Sound settings</button>
-        </Row>
+        </Row>}
         <Row title="Normalize volume" hint="Keep every song at a similar loudness.">
           <Switch label="Normalize volume" checked={settings.normalize} onChange={(normalize) => onChange({ normalize })} />
         </Row>
@@ -170,7 +173,7 @@ function LyricsSection({ settings, onChange, nativeAvailable }: SettingsPageProp
       <Group label="Sources">
         <p className="settings-note">Tried from top to bottom.</p>
         <ProviderList providers={settings.lyricsProviders} onChange={(lyricsProviders) => onChange({ lyricsProviders })} />
-        <MusixmatchToken nativeAvailable={nativeAvailable} />
+        {isTauri() && <MusixmatchToken nativeAvailable={nativeAvailable} />}
       </Group>
       <Group label="Display">
         <Row title="Word-by-word highlight" hint="Light up each word as it is sung, when available.">
@@ -266,7 +269,7 @@ function AccountSection(props: SettingsPageProps) {
           {nativeAvailable && phase === 'disconnected' && <button type="button" className="button-accent" onClick={onConnect} disabled={busy}>Sign in</button>}
         </div>
       </Group>
-      <Group label="Storage">
+      {isTauri() && <Group label="Storage">
         <Row title="Cache" hint={used === null ? 'Songs and music videos played recently.' : `${sizeLabel(used, 'bytes')} used by songs and videos.`}>
           <button type="button" className="button-tonal" disabled={!nativeAvailable || clearing || used === 0}
             onClick={() => { setClearing(true); void onClearCache().finally(() => setClearing(false)); }}>
@@ -277,7 +280,7 @@ function AccountSection(props: SettingsPageProps) {
             options={CACHE_SIZES_MB.map((mb) => ({ value: String(mb), label: sizeLabel(mb) }))}
             onChange={(value) => onChange({ cacheMb: Number(value) })} />
         </Row>
-      </Group>
+      </Group>}
       <Group label="About">
         <Row title="Malice" hint={appVersion ? `Version ${appVersion}` : undefined} />
         <Row title="yt-dlp" hint={toolchainVersion ? `Version ${toolchainVersion}` : 'Not installed yet'}>

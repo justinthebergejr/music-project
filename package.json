@@ -10,7 +10,10 @@
     "test": "vitest run",
     "preview": "vite preview",
     "tauri": "tauri",
-    "build:resolver": "vite build --config vite.resolver.config.ts"
+    "build:resolver": "vite build --config vite.resolver.config.ts",
+    "build:web": "tsc && vite build --mode web",
+    "dev:web": "vite --mode web",
+    "server": "cargo run --release --manifest-path server/Cargo.toml"
   },
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",

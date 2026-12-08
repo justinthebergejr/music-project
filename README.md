@@ -104,6 +104,11 @@ npm test                     # Vitest: library, ids, controller, cache glue
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+## Web version
+
+`npm run build:web && npm run server`, then open http://127.0.0.1:8787. The same app in a
+browser, with the Rust side running in `server/`. Setup, sign-in and limits: [docs/web.md](docs/web.md).
+
 ## Verify it works
 
 Open the app and work down the checklist panel:

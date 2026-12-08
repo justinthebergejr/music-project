@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true }));
 import { accountError, accountProfile, parseAccountStatus } from './account';
 
 it('accepts only the sanitized status shape', () => {
