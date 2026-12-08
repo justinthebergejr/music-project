@@ -685,6 +685,14 @@ h1, h2, h3, p { margin: 0; }
 .year-group h2 span { color: var(--muted); font-size: 13px; font-weight: 400; }
 
 /* ---- Collection ---------------------------------------------------------------------- */
+/*
+ * Covers are positioned (for their border and fallback layers), and positioned boxes paint
+ * over unpositioned ones, so a cover's drop shadow fell across the Play / Save buttons and
+ * rows below it. Making the page's blocks positioned too keeps tree order: later content
+ * paints above earlier shadows. :where() keeps this from overriding any block's own
+ * position (sticky, absolute).
+ */
+:where(.page > *) { position: relative; }
 .collection-header { display: flex; align-items: flex-end; gap: 22px; }
 .collection-header > .art { width: 172px; border-radius: 10px; box-shadow: 0 14px 40px #0008; }
 .collection-meta { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -1283,7 +1291,8 @@ h1, h2, h3, p { margin: 0; }
   color: var(--accent);
 }
 .queue-time { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
-.np-body { flex: none; display: flex; flex-direction: column; padding: 0 22px 16px; }
+/* Positioned so it paints after (above) the cover's drop shadow, not under it. */
+.np-body { position: relative; flex: none; display: flex; flex-direction: column; padding: 0 22px 16px; }
 .np-meta { display: flex; align-items: flex-start; gap: 10px; min-width: 0; margin-bottom: 12px; }
 .np-meta-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
 .np-meta h2 { font-family: var(--heading); font-size: 22px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.18; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
