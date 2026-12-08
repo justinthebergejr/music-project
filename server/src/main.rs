@@ -4,7 +4,7 @@
 //!
 //! Sign-in is Google's device-code flow (google.com/device). The server only relays it:
 //! the tokens live in the listener's browser and come back with each request as
-//! `Authorization: Bearer`, so nothing about an account is ever stored here.
+//! `X-Malice-Token`, so nothing about an account is ever stored here.
 //!
 //! Settings come from the environment:
 //!   MALICE_ADDR                 where to listen (default 127.0.0.1:8787)
@@ -202,9 +202,10 @@ fn header_value(request: &Request, name: &'static str) -> Option<String> {
 }
 
 /// The listener's Google access token. Only its shape is checked here; Google checks the rest.
+/// It comes in `X-Malice-Token`, leaving `Authorization` to any login in front of the server.
 fn bearer(request: &Request) -> Option<String> {
-    let value = header_value(request, "Authorization")?;
-    let token = value.strip_prefix("Bearer ")?.trim();
+    let value = header_value(request, "X-Malice-Token")?;
+    let token = value.trim();
     let ok = !token.is_empty() && token.len() <= 4096 && token.bytes().all(|b| b.is_ascii_graphic());
     ok.then(|| token.to_owned())
 }
