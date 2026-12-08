@@ -1,3 +1,5 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { useArtistLogo } from '../../features/music/useArtistLogo';
 import { useEffect, useRef, useState } from 'react';
 import type { MusicArtist, MusicItem } from '../../core/music/types';
 import { useArtist } from '../../features/music/useArtist';
@@ -18,6 +20,8 @@ export function ArtistPage({ id, title, onDiscography }: {
 }) {
   const music = useMusic();
   const { data: artist, busy, error, retry } = useArtist(id);
+  // Channels (no artist page on Fanart.tv) keep their text name.
+  const logo = useArtistLogo(artist && artist.kind !== 'channel' ? artist.id : null, artist?.name ?? null, isTauri());
   const [releases, setReleases] = useState<Releases>('albums');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [aboutClamped, setAboutClamped] = useState(false);
@@ -60,7 +64,9 @@ export function ArtistPage({ id, title, onDiscography }: {
         {artist?.artUrl && <Artwork url={artist.artUrl} large className="artist-hero-art" />}
         <div className="artist-hero-text">
           {artist && <ArtistBadge artist={artist} />}
-          <h1>{artist?.name ?? title}</h1>
+          <h1 className={logo ? 'artist-logo-title' : undefined}>
+            {logo ? <img className="artist-logo" src={logo} alt={artist?.name ?? title} /> : artist?.name ?? title}
+          </h1>
           {artist?.subscribers && <p>{artist.subscribers} subscribers</p>}
         </div>
       </header>

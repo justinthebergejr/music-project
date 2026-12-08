@@ -16,6 +16,7 @@ mod music_actions;
 mod lyrics;
 mod keylock;
 mod integrations;
+mod logos;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -94,6 +95,14 @@ mod response_tests {
         assert_eq!(json["bytes"], 100);
         assert_eq!(json["evictedPaths"], serde_json::json!(["removed.m4a"]));
     }
+}
+
+/// An artist's logo (PNG bytes; empty when there is none) for the artist page.
+#[tauri::command]
+async fn artist_logo(app: tauri::AppHandle, artist_id: String, name: String) -> Result<tauri::ipc::Response, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| format!("no cache directory: {e}"))?;
+    tauri::async_runtime::spawn_blocking(move || logos::logo(&dir, &artist_id, &name).map(|bytes| tauri::ipc::Response::new(bytes.unwrap_or_default())))
+        .await.map_err(|_| "Logo task failed".to_string())?
 }
 
 /// Read only allowlisted, bounded artwork bytes for Material 3 palette sampling.
@@ -906,6 +915,7 @@ pub fn run() {
             music_home,
             music_video_for,
             music_radio,
+            artist_logo,
             discord_presence,
             lastfm_status,
             lastfm_set_keys,
