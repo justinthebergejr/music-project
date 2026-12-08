@@ -102,8 +102,8 @@ export function CollectionPage({ item, onDeleted, inLibrary = null }: {
         </div>
       </header>
       <PrimaryActions disabled={!music.canPlay || !items.some((entry) => entry.available)}
-        onPlay={() => music.playItems(items, firstPlayable(items))}
-        onShuffle={() => music.playItems(items, firstPlayable(items), true)}>
+        onPlay={() => music.playItems(items, firstPlayable(items), false, item)}
+        onShuffle={() => music.playItems(items, firstPlayable(items), true, item)}>
         {savable && (
           <button type="button" className="button-tonal follow-button" aria-pressed={Boolean(isSaved)} disabled={saving}
             onClick={toggleSaved}><Icon name={isSaved ? 'check' : 'plus'} />{isSaved ? 'Saved' : 'Save'}</button>
@@ -121,7 +121,7 @@ export function CollectionPage({ item, onDeleted, inLibrary = null }: {
       </PrimaryActions>
       {busy && !page && <TrackList items={[]} label={title} showAlbum={kind === 'playlist'} liked={liked} placeholder />}
       <Status busy={false} error={error} onRetry={retry} empty={page && items.length === 0 ? 'No songs' : null} />
-      {items.length > 0 && <TrackList items={items} label={title} showAlbum={kind === 'playlist'} liked={liked} extraMenu={rowMenu} />}
+      {items.length > 0 && <TrackList items={items} label={title} showAlbum={kind === 'playlist'} liked={liked} extraMenu={rowMenu} source={item} />}
       {page?.continuation && items.length < MAX_LOADED && (
         <button type="button" className="load-more" onClick={() => void loadMore()} disabled={more.busy}>
           {more.busy && <span className="inline-spinner" aria-hidden="true" />}

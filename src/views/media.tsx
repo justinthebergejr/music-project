@@ -175,8 +175,10 @@ export function subtitleFor(item: MusicItem): string {
 }
 
 /** Rows for songs (and for list mode of collections). */
-export function TrackList({ items, label, showAlbum = true, detail, numbered = true, liked, placeholder = false, extraMenu }: {
+export function TrackList({ items, label, showAlbum = true, detail, numbered = true, liked, placeholder = false, extraMenu, source }: {
   items: MusicItem[]; label: string; showAlbum?: boolean; detail?: 'plays'; numbered?: boolean; liked?: boolean;
+  /** The album, playlist or artist these rows belong to, recorded as Recently played. */
+  source?: MusicItem;
   /** While loading: just the column headers, above the skeleton rows. */
   placeholder?: boolean;
   /** Menu entries that belong to this list, such as removing a row from the account's playlist. */
@@ -262,7 +264,7 @@ export function TrackList({ items, label, showAlbum = true, detail, numbered = t
   );
 
   function activate(item: MusicItem, index: number) {
-    if (item.kind === 'song') music.playItems(items, index);
+    if (item.kind === 'song') music.playItems(items, index, false, source);
     else music.open(item);
   }
 }

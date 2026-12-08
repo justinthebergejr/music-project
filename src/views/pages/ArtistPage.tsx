@@ -29,6 +29,10 @@ export function ArtistPage({ id, title, onDiscography }: {
     album: null, durationSec: 0, artUrl: artist.artUrl, available: true,
   } : null;
   const list = artist ? (releases === 'albums' ? artist.albums : artist.singles) : [];
+  const self: MusicItem | undefined = artist ? {
+    id: artist.id, kind: 'artist', title: artist.name, artist: artist.name, album: null, durationSec: 0,
+    artUrl: artist.artUrl, available: true,
+  } : undefined;
   // Channels get Subscribe, artists Follow: the same YouTube subscription. The page says
   // whether it is on; else the library's artist list does; else assume not yet.
   const follow = useFollow(artist && music.connected ? artist.id : null,
@@ -63,8 +67,8 @@ export function ArtistPage({ id, title, onDiscography }: {
       <Status busy={busy && !artist} skeleton="tracks" error={error} onRetry={retry} />
       {artist && <>
         <PrimaryActions disabled={!music.canPlay || songs.length === 0}
-          onPlay={() => music.playItems(songs, firstPlayable(songs))}
-          onShuffle={() => songsPlaylist ? music.playCollection(songsPlaylist, true) : music.playItems(songs, 0, true)}>
+          onPlay={() => music.playItems(songs, firstPlayable(songs), false, self)}
+          onShuffle={() => songsPlaylist ? music.playCollection(songsPlaylist, true, self) : music.playItems(songs, 0, true, self)}>
           {follow.following !== null && (
             <button type="button" className="button-tonal follow-button" aria-pressed={follow.following}
               disabled={follow.busy} onClick={() => follow.toggle(artist.name)}>
@@ -82,7 +86,7 @@ export function ArtistPage({ id, title, onDiscography }: {
                 : songs.length > 5 && <button type="button" className="text-button" onClick={() => setAllSongs((value) => !value)}>
                   {allSongs ? 'Show less' : 'Show all'}</button>}
             </div>
-            {songs.length ? <TrackList items={allSongs ? songs : songs.slice(0, 5)} label="Popular songs" showAlbum={false} detail="plays" />
+            {songs.length ? <TrackList items={allSongs ? songs : songs.slice(0, 5)} label="Popular songs" showAlbum={false} detail="plays" source={self} />
               : <p className="view-status">No songs</p>}
           </section>
           {(artist.description || artist.subscribers) && (

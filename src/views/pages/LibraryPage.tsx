@@ -67,8 +67,8 @@ export function LibraryPage({ tab, onTab, sections, onMore, onRetry, connected, 
       {songs && section.items.length > 0 && (
         <div className="songs-summary">
           <PrimaryActions disabled={!music.canPlay || items.length === 0}
-            onPlay={() => music.playItems(items, firstPlayable(items))}
-            onShuffle={() => music.playItems(items, firstPlayable(items), true)} />
+            onPlay={() => music.playItems(items, firstPlayable(items), false, LIKED_SONGS)}
+            onShuffle={() => music.playItems(items, firstPlayable(items), true, LIKED_SONGS)} />
           <span className="summary-meta">
             {countLabel(section.items.length, Boolean(section.continuation))} songs · {totalDuration(section.items)}
           </span>
@@ -82,7 +82,7 @@ export function LibraryPage({ tab, onTab, sections, onMore, onRetry, connected, 
           ? (filter ? 'No matches' : 'Nothing here yet') : null} />
 
       {(section.loaded || !section.busy) && (
-        songs ? (items.length > 0 && <TrackList items={items} label="Liked songs" liked />)
+        songs ? (items.length > 0 && <TrackList items={items} label="Liked songs" liked source={LIKED_SONGS} />)
           : layout === 'grid' ? (
             <CardGrid label={tab} round={tab === 'artists'}>
               {tab === 'playlists' && !filter && <LikedCard count={count('songs')} />}

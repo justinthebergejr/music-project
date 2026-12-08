@@ -1,21 +1,22 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { HomeShelf, MusicItem } from '../../core/music/types';
-import type { Track } from '../../core/library/types';
 import type { useHome } from '../../features/music/useHome';
+import { useRecentlyPlayed } from '../../features/music/recent';
 import { Greeting } from '../Greeting';
 import { Icon, PlayingBars } from '../Icon';
-import { Artwork, ArtistNames, MediaCard, Status, subtitleFor } from '../media';
+import { Artwork, ArtistNames, LikedArt, MediaCard, Status, subtitleFor } from '../media';
+import { LIKED_SONGS } from '../../features/library/useAccountLibrary';
 import { useMusic } from '../MusicContext';
 import { SignInPrompt } from './SignInPrompt';
 import type { SignInPromptProps } from './LibraryPage';
 
 type HomeState = ReturnType<typeof useHome>;
 
-/** Greeting, the loaded track, and the account's own YouTube Music home shelves. */
-export function HomePage({ home, connected, signIn, name, track, progress, playing, onTogglePlay }: {
+/** Greeting, what was played recently on this device, and the account's YouTube Music home shelves. */
+export function HomePage({ home, connected, signIn, name }: {
   home: HomeState; connected: boolean; signIn: SignInPromptProps; name: string | null;
-  track: Track | null; progress: number; playing: boolean; onTogglePlay: () => void;
 }) {
+  const recent = useRecentlyPlayed();
   const sentinel = useRef<HTMLDivElement>(null);
   const more = home.more;
   // Load further shelves as the end of the page comes into view.
@@ -31,19 +32,8 @@ export function HomePage({ home, connected, signIn, name, track, progress, playi
     <div className="page home-page">
       <header className="page-header"><Greeting name={name} /></header>
 
-      {track && (
-        <section className="continue-card" aria-label="Continue listening">
-          <Artwork url={track.artUrl} large />
-          <div className="continue-meta">
-            <span className="continue-label">Continue listening</span>
-            <strong>{track.title}</strong>
-            <span className="continue-artist"><ArtistNames text={track.artist} links={track.artists} /></span>
-            <span className="continue-progress" aria-hidden="true"><i style={{ width: `${Math.round(progress * 100)}%` }} /></span>
-          </div>
-          <button type="button" className="continue-play" aria-label={playing ? 'Pause playback' : 'Play'} onClick={onTogglePlay}>
-            <Icon name={playing ? 'pause' : 'play'} />
-          </button>
-        </section>
+      {recent.length > 0 && (
+        <CardShelf shelf={{ title: 'Recently played', strapline: null, layout: 'cards', items: recent }} />
       )}
 
       {!connected && <SignInPrompt {...signIn} />}
@@ -95,7 +85,8 @@ function CardShelf({ shelf }: { shelf: HomeShelf }) {
       </ShelfHeader>
       <div className="card-row" ref={row} role="list" aria-label={shelf.title}>
         {shelf.items.map((item) => (
-          <MediaCard key={`${item.kind}:${item.id}`} item={item} round={item.kind === 'artist'} subtitle={cardSubtitle(item)} />
+          <MediaCard key={`${item.kind}:${item.id}`} item={item} round={item.kind === 'artist'} subtitle={cardSubtitle(item)}
+            art={item.id === LIKED_SONGS.id ? <LikedArt /> : undefined} />
         ))}
       </div>
     </section>

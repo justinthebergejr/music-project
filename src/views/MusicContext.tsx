@@ -9,8 +9,9 @@ export interface MusicActions {
   /** Raw YouTube ID of the current track, if it came from Music. */
   currentId: string | null;
   playing: boolean;
-  playItems: (items: MusicItem[], index: number, shuffle?: boolean) => void;
-  playCollection: (item: MusicItem, shuffle?: boolean) => void;
+  /** `from` is the album, playlist or artist the songs came from, for Recently played. */
+  playItems: (items: MusicItem[], index: number, shuffle?: boolean, from?: MusicItem) => void;
+  playCollection: (item: MusicItem, shuffle?: boolean, from?: MusicItem) => void;
   enqueue: (item: MusicItem, position: 'next' | 'end') => void;
   open: (item: MusicItem) => void;
   /** `extra` adds entries that belong to the list the item is in. */

@@ -715,25 +715,6 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- Home / sign-in / settings --------------------------------------------------- */
 .home-page section + section { margin-top: 4px; }
-.continue-card {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 22px 12px 12px;
-  border-radius: 14px;
-  background: var(--surface);
-}
-.continue-card > .art { width: 76px; border-radius: 9px; }
-.continue-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.continue-label { color: var(--accent); font-size: 12px; font-weight: 700; }
-.continue-meta strong { font-family: var(--heading); font-size: 20px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.continue-artist { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.continue-progress { display: block; max-width: 420px; height: 3px; margin-top: 8px; border-radius: 2px; background: #ffffff1f; overflow: hidden; }
-.continue-progress i { display: block; height: 100%; background: var(--accent); }
-.continue-play { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; color: var(--on-accent); background: var(--accent); }
-.continue-play:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
-.continue-play .icon { width: 18px; height: 18px; }
 .mood-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .mood-chips button { padding: 6px 12px; border: 0; border-radius: 8px; background: var(--surface-2); font-size: 13px; font-weight: 600; }
 .mood-chips button[aria-pressed='true'] { color: var(--on-accent); background: var(--accent); }

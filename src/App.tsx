@@ -23,6 +23,7 @@ import { useYouTubeAccount } from './features/account/useYouTubeAccount';
 import { LIKED_SONGS, useAccountLibrary } from './features/library/useAccountLibrary';
 import { useNavigation, type SearchFilter } from './features/navigation/useNavigation';
 import { prefetchArtist } from './features/music/useArtist';
+import { recordPlay } from './features/music/recent';
 import { useHome } from './features/music/useHome';
 import { AppShell } from './views/AppShell';
 import { MiniPlayer } from './views/MiniPlayer';
@@ -430,10 +431,12 @@ export default function App() {
 
   // ---- Music actions shared by every view -------------------------------------------
 
-  const playItems = useCallback((items: MusicItem[], index: number, shuffle = false) => {
+  const playItems = useCallback((items: MusicItem[], index: number, shuffle = false, from?: MusicItem) => {
     const playable = items.map((item, original) => ({ item, original }))
       .filter(({ item }) => item.kind === 'song' && item.available);
     if (!playable.length) return;
+    // Recently played: where it was played from, else the song that was picked.
+    recordPlay(from ?? (items[index]?.kind === 'song' ? items[index] : playable[0].item));
     const queue = playable.map(({ item }) => musicTrack(item));
     let start = Math.max(0, playable.findIndex(({ original }) => original === index));
     // Shuffle buttons turn shuffle on; plain Play keeps the user's current setting.
@@ -447,11 +450,11 @@ export default function App() {
     return (await browseMusic(item.id, item.kind)).items;
   }, []);
 
-  const playCollection = useCallback((item: MusicItem, shuffle = false) => {
+  const playCollection = useCallback((item: MusicItem, shuffle = false, from?: MusicItem) => {
     setNotice(null);
     tracksOf(item).then((items) => {
       if (!items.some((entry) => entry.kind === 'song' && entry.available)) { setNotice('Nothing playable'); return; }
-      playItems(items, 0, shuffle);
+      playItems(items, 0, shuffle, from ?? item);
     }, (error: unknown) => setNotice(error instanceof Error ? error.message : 'Music unavailable'));
   }, [playItems, tracksOf]);
 
@@ -580,9 +583,7 @@ export default function App() {
     switch (route.name) {
       case 'home':
         return <HomePage home={home} connected={connected} signIn={signIn}
-          name={account.profile?.name?.split(/\s+/u)[0] ?? null} track={snapshot.track}
-          progress={snapshot.durationSec > 0 ? snapshot.positionSec / snapshot.durationSec : 0}
-          playing={snapshot.state === 'playing' || snapshot.state === 'loading'} onTogglePlay={togglePlay} />;
+          name={account.profile?.name?.split(/\s+/u)[0] ?? null} />;
       case 'library':
         return <LibraryPage tab={route.tab} onTab={(tab) => go({ name: 'library', tab }, true)}
           sections={library.sections} onMore={library.more} onRetry={library.reload} connected={connected} signIn={signIn} />;
