@@ -199,32 +199,49 @@ export function NowPlaying({
   // to its new size while the context card fills the rest, the cover flies between the big
   // picture and the header thumbnail, and the controls slide with it. One easing with no
   // overshoot for all of it, so nothing arrives early or bounces.
-  const morph = useRef<{ art: DOMRect | null; body: DOMRect; player: number; compact: boolean } | null>(null);
+  const morph = useRef<{ art: DOMRect | null; body: DOMRect; player: number; view: number; compact: boolean } | null>(null);
   const captureMorph = () => {
     const root = panel.current;
     const art = compactPlayer ? root?.querySelector('.np-head .art') : hero.current;
     const body = root?.querySelector('.np-body');
     const player = root?.querySelector('.np-player');
+    const view = root?.querySelector('.np-context-body');
+    // Mark the fold before the change renders, so nothing else (the top strip's height)
+    // starts its own transition and moves the cards' end sizes mid-fold.
+    if (root) root.dataset.folding = '';
     morph.current = body && player ? {
       art: art?.getBoundingClientRect() ?? null, body: body.getBoundingClientRect(),
-      player: player.getBoundingClientRect().height, compact: compactPlayer,
+      player: player.getBoundingClientRect().height, view: view?.getBoundingClientRect().height ?? 0,
+      compact: compactPlayer,
     } : null;
   };
   useLayoutEffect(() => {
     const from = morph.current;
     morph.current = null;
     const root = panel.current;
-    if (!from || !root || reducedMotion()) return;
+    if (!from || !root || reducedMotion()) { if (root) delete root.dataset.folding; return; }
     const player = root.querySelector<HTMLElement>('.np-player');
     const context = root.querySelector<HTMLElement>('.np-context');
     const body = root.querySelector<HTMLElement>('.np-body');
-    if (!player || !context || !body || typeof player.animate !== 'function') return;
+    if (!player || !context || !body || typeof player.animate !== 'function') { delete root.dataset.folding; return; }
     const timing = { duration: FOLD_MS, easing: FOLD_EASING };
     const playerTo = player.getBoundingClientRect().height;
+    // Keep the frame cheap: only the two card boxes change size each frame. The open view
+    // holds its open height (pinned to the tab bar, the card's moving top edge uncovering
+    // or covering it) instead of re-laying out every row, and the blurred glow behind the
+    // player keeps one size instead of being re-blurred at every height.
+    const view = context.querySelector<HTMLElement>('.np-context-body');
+    const viewHeight = sheetOpen ? view?.getBoundingClientRect().height ?? 0 : from.view;
+    if (view && viewHeight > 0) { view.style.height = `${viewHeight}px`; view.style.flex = 'none'; }
+    root.style.setProperty('--fold-glow-h', `${Math.max(from.player, playerTo)}px`);
     root.dataset.folding = '';
     const glide = player.animate([{ flex: `0 0 ${from.player}px` }, { flex: `0 0 ${playerTo}px` }], timing);
     context.animate([{ flex: '1 1 0' }, { flex: '1 1 0' }], timing);
-    const done = () => { delete root.dataset.folding; };
+    const done = () => {
+      delete root.dataset.folding;
+      root.style.removeProperty('--fold-glow-h');
+      if (view) { view.style.height = ''; view.style.flex = ''; }
+    };
     glide.addEventListener('finish', done);
     glide.addEventListener('cancel', done);
     const bodyTo = body.getBoundingClientRect();

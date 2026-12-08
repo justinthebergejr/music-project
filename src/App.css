@@ -918,6 +918,11 @@ h1, h2, h3, p { margin: 0; }
 }
 /* While the card folds open or shut, nothing in the player scrolls or shows a scrollbar. */
 .now-playing[data-folding] .np-player { overflow: hidden; }
+/* The open view keeps its height during the fold, pinned to the tab bar at the bottom. */
+.now-playing[data-folding] .np-context { justify-content: flex-end; }
+.now-playing[data-folding] .np-context-body { contain: layout paint; }
+.now-playing[data-folding] .np-top, .now-playing[data-folding] .np-top .ghost-icon { transition: none; }
+.product-shell[data-ambient] .now-playing[data-folding] .np-player::before { bottom: auto; height: var(--fold-glow-h); }
 /* Each view eases in when it opens or the tab changes; a closing view fades as the card folds. */
 .np-view { animation: np-view-in 300ms 60ms ease both; }
 .np-context-body[data-view='lyrics'] .np-view { height: 100%; }
