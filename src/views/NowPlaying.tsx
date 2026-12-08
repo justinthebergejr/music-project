@@ -5,12 +5,12 @@ import { createPortal } from 'react-dom';
 import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
 import type { ArtistLink, Track } from '../core/library/types';
 import { formatTime } from '../core/player/formatTime';
-import { safeArtworkUrl, highResolutionArtworkUrl } from '../core/library/artwork';
 import {
   closeWindow, customWindowControls, isFullscreenWindow, minimizeWindow, setFullscreenWindow, toggleMaximizeWindow,
 } from '../core/platform/window';
 import { Icon, PlayingBars } from './Icon';
 import { TrackArtwork } from './TrackArtwork';
+import { AmbientBackground } from './AmbientBackground';
 import { Artwork, ArtistNames, albumItem, artistOnly } from './media';
 import { PlayerOptions } from './PlayerOptions';
 import { useLyricsOffset } from '../features/settings/useSettings';
@@ -18,7 +18,6 @@ import { useMusic } from './MusicContext';
 import { LyricsView } from './Lyrics';
 import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
-import { useArtworkGradient } from '../features/theme/useArtworkGradient';
 import type { MusicItem } from '../core/music/types';
 import { MusicVideo } from './MusicVideo';
 import type { VideoStatus } from '../features/player/useMusicVideo';
@@ -132,7 +131,6 @@ export function NowPlaying({
   const music = useMusic();
   const current = song ?? track;
   const lyrics = useLyrics(current);
-  const gradient = useArtworkGradient(current?.artUrl ?? null);
   // This song's lyric timing fix: lyrics follow the audio shifted by it, and seeking from a
   // line lands where that line is actually sung.
   const [offsetMs] = useLyricsOffset(current?.id ?? null);
@@ -146,7 +144,6 @@ export function NowPlaying({
   const loaded = track !== null;
   const busy = state === 'playing' || state === 'loading';
   const repeatNext: RepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
-  const backdrop = highResolutionArtworkUrl(track?.artUrl ?? null) ?? safeArtworkUrl(track?.artUrl ?? null);
   const [localView, setLocalView] = useState<VideoView>('inline');
   const videoView = controlledView ?? localView;
   const setVideoView = onVideoView ?? setLocalView;
@@ -345,7 +342,6 @@ export function NowPlaying({
   return (
     <div ref={panel} className="now-playing" data-sheet={sheet} data-compact={compactPlayer || undefined}>
       <section className="np-player" aria-label="Now playing">
-      {backdrop && <div className="np-backdrop" aria-hidden="true"><img src={backdrop} alt="" referrerPolicy="no-referrer" /></div>}
       <div className="np-top">
         {loaded && !expanded && (
           <span className="np-views">
@@ -496,7 +492,7 @@ export function NowPlaying({
         <VideoTheater mode={theater.value} leaving={theater.leaving} url={videoUrl} loading={videoPending}
           lyrics={lyrics} lyricTime={lyricTime ?? currentTime} onLyricSeek={lyricSeek}
           like={likeButton} options={options('ghost-icon')} rate={playbackRate}
-          gradient={gradient} albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
+          albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
           videoMode={videoMode} onVideoMode={onVideoMode} videoUnavailable={videoUnavailable}
           artUrl={track?.artUrl ?? null} takeOrigin={takeOrigin} landing={landing} onHandBack={handBack}
           currentTime={currentTime} onReady={onVideoReady} onFailed={onVideoFailed}
@@ -519,7 +515,7 @@ export function NowPlaying({
  *   Minimize / Maximize / Close controls on hover alongside the bottom media bar.
  */
 function VideoTheater({
-  mode, leaving, url, loading, lyrics, lyricTime, onLyricSeek, like, options, rate, gradient, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
+  mode, leaving, url, loading, lyrics, lyricTime, onLyricSeek, like, options, rate, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
   currentTime, onReady, onFailed, playing, title, artist, artists, transport, onTogglePlay,
   positionSec, durationSec, seekable, onSeek, volume, onVolume, onSwitchMode, onClose,
 }: {
@@ -543,8 +539,6 @@ function VideoTheater({
   /** The "…" menu: speed and lyrics timing. */
   options: ReactNode;
   rate: number;
-  /** Cover colors for the song view's moving background. */
-  gradient: readonly string[];
   albumLink: MusicItem | null;
   onOpenAlbum: (item: MusicItem) => void;
   videoMode: boolean;
@@ -587,7 +581,6 @@ function VideoTheater({
   const lyricText = lyrics.status === 'ready' && !lyrics.lyrics.instrumental && lyrics.lyrics.lines.some((line) => line.text.trim());
   // Cover on the left with lyrics on the right; centered when the song has none.
   const songLayout = lyrics.status === 'loading' || lyricText ? 'split' : 'center';
-  const gradientStyle = Object.fromEntries(gradient.map((color, index) => [`--g${index + 1}`, color])) as CSSProperties;
 
   // Grow out of the side panel on open, shrink back into it on close.
   useLayoutEffect(() => {
@@ -731,9 +724,7 @@ function VideoTheater({
           if ((event.target as HTMLElement).closest('button, input')) return;
           onSwitchMode(mode === 'fullscreen' ? 'theater' : 'fullscreen');
         }}>
-        <div className="vt-song" data-hidden={pictureReady ? true : undefined} style={gradientStyle} aria-hidden="true">
-          <span /><span /><span />
-        </div>
+        <AmbientBackground className="vt-song" hidden={pictureReady} />
         <div ref={poster} className="video-poster" aria-hidden="true" />
         <div className="vt-cover" data-layout={songLayout} data-hidden={pictureReady ? true : undefined}>
           <TrackArtwork url={artUrl} title={title} />

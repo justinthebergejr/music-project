@@ -23,7 +23,8 @@ export function Setup({ settings, onChange, palette, account, nativeAvailable, o
 }) {
   const [step, setStep] = useState<Step>('look');
   const connected = account.phase === 'connected';
-  const style = { '--accent': palette.accent, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft } as CSSProperties;
+  const style = { '--accent': palette.accent, '--on-accent': palette.onAccent, '--accent-soft': palette.accentSoft,
+    '--scrubber-accent': palette.scrubber ?? palette.accent } as CSSProperties;
 
   return (
     <div className="setup" style={style} data-mac={isMac || undefined}>

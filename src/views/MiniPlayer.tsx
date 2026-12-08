@@ -30,7 +30,7 @@ export function MiniPlayer({ track, playing, progress, onTogglePlay, onNext, onO
           <Icon name={liked ? 'heart-filled' : 'heart'} />
         </button>
       )}
-      <button type="button" className="ghost-icon" aria-label={playing ? 'Pause playback' : 'Play'} onClick={onTogglePlay}
+      <button type="button" className="ghost-icon mini-play" aria-label={playing ? 'Pause playback' : 'Play'} onClick={onTogglePlay}
         disabled={!track}><Icon name={playing ? 'pause' : 'play'} /></button>
       <button type="button" className="ghost-icon" aria-label="Next track" onClick={onNext} disabled={!track}><Icon name="next" /></button>
     </div>

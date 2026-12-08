@@ -45,7 +45,6 @@ import { AddToPlaylist, PlaylistForm } from './views/PlaylistDialogs';
 import type { MenuEntry } from './views/ContextMenu';
 import { useSettings } from './features/settings/useSettings';
 import { useAppPalette } from './features/theme/useAppPalette';
-import { highResolutionArtworkUrl, safeArtworkUrl } from './core/library/artwork';
 import { clearRatings, knownRating, seedLiked, useRating, useToggleLike } from './features/account/likes';
 import { useCompactLayout } from './features/navigation/useCompactLayout';
 import musicNotices from '../docs/third-party-notices.md?raw';
@@ -669,8 +668,7 @@ export default function App() {
   return (
     <MusicContext.Provider value={actions}>
       <AppShell palette={palette} navExpanded={navExpanded} playerCollapsed={playerCollapsed}
-        backdrop={settings.colorScheme === 'artwork'
-          ? highResolutionArtworkUrl(song?.artUrl ?? null) ?? safeArtworkUrl(song?.artUrl ?? null) : null}
+        artworkInspired={settings.colorScheme === 'artwork'}
         compact={compact} playerOpen={playerOpen}
         miniPlayer={compact ? (
           <MiniPlayer track={snapshot.track} playing={snapshot.state === 'playing' || snapshot.state === 'loading'}

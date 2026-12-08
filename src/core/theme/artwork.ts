@@ -3,20 +3,23 @@ import { gradientFromPixels, paletteFromPixels, vividPaletteFromPixels, type Art
 
 /** One small sample per artwork, independent of the audio animation loop. */
 export async function extractArtworkPalette(url: string, signal: AbortSignal): Promise<ArtworkPalette> {
-  return paletteFromPixels(await samplePixels(url, signal));
+  return paletteFromPixels((await samplePixels(url, signal)).pixels);
 }
 
-/** The Cover Art Inspired scheme's accent: the cover's own hue, kept vivid. */
+/** Accent and ambient colors from one sample, outside the audio animation loop. */
 export async function extractVividPalette(url: string, signal: AbortSignal): Promise<ArtworkPalette> {
-  return vividPaletteFromPixels(await samplePixels(url, signal));
+  const { pixels, canvas } = await samplePixels(url, signal);
+  const palette = vividPaletteFromPixels(pixels);
+  // Reuse the decoded thumbnail. The glow follows the same request and lifetime as the colors.
+  return palette.gradient ? { ...palette, glow: canvas.toDataURL() } : palette;
 }
 
 /** Colors for the lyrics background, from the same small sample. */
 export async function extractArtworkGradient(url: string, signal: AbortSignal): Promise<string[]> {
-  return gradientFromPixels(await samplePixels(url, signal));
+  return gradientFromPixels((await samplePixels(url, signal)).pixels);
 }
 
-async function samplePixels(url: string, signal: AbortSignal): Promise<Uint8ClampedArray> {
+async function samplePixels(url: string, signal: AbortSignal) {
   const bytes = await readArtwork(url, signal);
   const blob = new Blob([bytes]);
   let image: ImageBitmap | HTMLImageElement;
@@ -44,7 +47,7 @@ async function samplePixels(url: string, signal: AbortSignal): Promise<Uint8Clam
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('Artwork canvas unavailable');
       context.drawImage(image, 0, 0, 64, 64);
-      return context.getImageData(0, 0, 64, 64).data;
+      return { pixels: context.getImageData(0, 0, 64, 64).data, canvas };
     } finally {
       if ('close' in image) image.close();
     }

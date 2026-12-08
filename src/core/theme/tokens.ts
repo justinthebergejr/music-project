@@ -2,6 +2,12 @@ export interface ArtworkPalette {
   accent: string;
   onAccent: string;
   accentSoft: string;
+  /** Same extracted hue at a lower lightness for seek/volume fills. */
+  scrubber?: string;
+  /** Optional cover colors for the shared ambient background, published by AppShell. */
+  gradient?: readonly string[];
+  /** Small local copy of the sampled cover for the player glow. */
+  glow?: string;
 }
 
 /** Default app identity, independent of the current album cover. */
@@ -15,6 +21,11 @@ export const SILVER_PALETTE: ArtworkPalette = {
   accent: '#bdc7d3',
   onAccent: '#18212a',
   accentSoft: '#2a323c',
+};
+
+/** An actually neutral fallback for monochrome artwork; no cool-blue cast. */
+export const MONOCHROME_PALETTE: ArtworkPalette = {
+  accent: '#c4c4c4', onAccent: '#0b0c0d', accentSoft: '#222222', scrubber: '#9b9b9b',
 };
 
 /** Cover Art Inspired with nothing playing: plain white controls. */
@@ -51,7 +62,7 @@ function mix(a: string, b: string, amount: number): string {
 
 const DARK_TEXT = '#171313';
 const LIGHT_TEXT = '#ffffff';
-const SURFACE = '#1f1a19';
+const SURFACE = '#28272e';
 
 /**
  * A palette from one color the listener picked. Text on the accent is whichever of dark

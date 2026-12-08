@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { argbFromHex, Contrast, Hct } from '@material/material-color-utilities';
-import { paletteFromPixels, SILVER_PALETTE } from './palette';
-import { CORAL_PALETTE } from './tokens';
+import { gradientFromPixels, NEUTRAL_GRADIENT, paletteFromPixels, SILVER_PALETTE } from './palette';
+import { CORAL_PALETTE, MONOCHROME_PALETTE, contrast } from './tokens';
+import { oklchFromHex } from './oklch';
 
 function pixels(r: number, g: number, b: number, alpha = 255) {
   return new Uint8ClampedArray(Array.from({ length: 64 }, () => [r, g, b, alpha]).flat());
@@ -38,38 +39,120 @@ describe('Material 3 artwork palette', () => {
   });
 });
 
-it('Cover Art Inspired keeps a bold, readable accent instead of a near-white pastel', async () => {
-  const { vividPaletteFromPixels } = await import('./palette');
-  const { contrast } = await import('./tokens');
-  const red = new Uint8ClampedArray(64 * 64 * 4);
-  for (let i = 0; i < red.length; i += 4) { red[i] = 210; red[i + 1] = 30; red[i + 2] = 40; red[i + 3] = 255; }
-  const palette = vividPaletteFromPixels(red);
-  const value = parseInt(palette.accent.slice(1), 16);
-  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-  expect(r).toBeGreaterThan(g + 60);
-  expect(r).toBeGreaterThan(b + 60);
-  expect(contrast(palette.accent, '#ffffff')).toBeGreaterThan(1.6);
-  expect(contrast(palette.accent, palette.onAccent)).toBeGreaterThanOrEqual(3);
-});
+function cover(parts: { rgb: [number, number, number]; count: number }[]) {
+  return new Uint8ClampedArray(parts.flatMap(({rgb, count}) => Array.from({length: count}, () => [...rgb, 255]).flat()));
+}
 
-it('Cover Art Inspired never turns a grey cover with cool shadows and a blue speck blue', async () => {
-  const { vividPaletteFromPixels, SILVER_PALETTE } = await import('./palette');
-  const pixels = new Uint8ClampedArray(64 * 64 * 4);
-  for (let i = 0, n = 0; i < pixels.length; i += 4, n += 1) {
-    // 70% warm grey, 28% near-black shadow with a slight blue cast, 2% saturated blue.
-    const [r, g, b] = n % 50 === 0 ? [30, 60, 220] : n % 10 < 7 ? [128, 122, 118] : [18, 20, 30];
-    pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b; pixels[i + 3] = 255;
+it('keeps earthy green/gold artwork warm despite gray areas and a blue speck', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const palette = vividPaletteFromPixels(cover([
+    {rgb:[40,70,35],count:350}, {rgb:[71,86,36],count:200},
+    {rgb:[168,127,42],count:180}, {rgb:[100,97,91],count:150},
+    {rgb:[15,19,14],count:100}, {rgb:[38,66,120],count:20},
+  ]));
+  const primary = oklchFromHex(palette.accent);
+  const scrubber = oklchFromHex(palette.scrubber!);
+  expect(primary.h).toBeGreaterThan(60);
+  expect(primary.h).toBeLessThan(160);
+  expect(primary.c).toBeGreaterThan(0.08);
+  expect(primary.l).toBeCloseTo(0.82, 2);
+  expect(scrubber.l).toBeCloseTo(0.69, 2);
+  expect(scrubber.h).toBeCloseTo(primary.h, 0);
+  expect(contrast(palette.accent, palette.onAccent)).toBeGreaterThan(7);
+  const ambient = palette.gradient!.map((color) => color.match(/oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/)!.slice(1).map(Number));
+  expect(ambient).toHaveLength(4);
+  expect(new Set(ambient.map((color) => color[2])).size).toBeGreaterThanOrEqual(2);
+  expect(Math.max(...ambient.map(([l]) => l))).toBeCloseTo(0.48, 2);
+  for (const [l,c,h] of ambient) {
+    expect(l).toBeGreaterThanOrEqual(0.35);
+    expect(l).toBeLessThanOrEqual(0.48);
+    // Deep amber/green need lower absolute chroma to stay in gamut at these lightnesses.
+    expect(c / l).toBeGreaterThan(0.13);
+    expect(c).toBeLessThanOrEqual(0.20);
+    expect(h).toBeGreaterThan(60);
+    expect(h).toBeLessThan(160);
   }
-  const palette = vividPaletteFromPixels(pixels);
-  expect(palette.accent).toBe(SILVER_PALETTE.accent);
 });
 
-it('Cover Art Inspired follows a muted brown cover without inventing saturation', async () => {
+it('keeps a small saturated blue logo from taking over a forest and gold cover', async () => {
   const { vividPaletteFromPixels } = await import('./palette');
-  const { Hct, argbFromHex } = await import('@material/material-color-utilities');
-  const pixels = new Uint8ClampedArray(64 * 64 * 4);
-  for (let i = 0; i < pixels.length; i += 4) { pixels[i] = 150; pixels[i + 1] = 105; pixels[i + 2] = 70; pixels[i + 3] = 255; }
-  const accent = Hct.fromInt(argbFromHex(vividPaletteFromPixels(pixels).accent));
-  expect(accent.hue).toBeGreaterThan(30);
-  expect(accent.hue).toBeLessThan(90);
+  const palette = vividPaletteFromPixels(cover([
+    { rgb: [40, 70, 35], count: 420 }, { rgb: [168, 127, 42], count: 200 },
+    { rgb: [100, 97, 91], count: 330 }, { rgb: [0, 0, 255], count: 50 },
+  ]));
+  for (const fill of [palette.accent, palette.scrubber!]) {
+    const { h } = oklchFromHex(fill);
+    expect(h).toBeGreaterThan(60);
+    expect(h).toBeLessThan(160);
+  }
+  for (const blob of palette.gradient!) {
+    const hue = Number(blob.split(' ')[2].replace(')', ''));
+    expect(hue).toBeGreaterThan(60);
+    expect(hue).toBeLessThan(160);
+  }
+});
+
+it('scores a prominent vibrant gold over a much larger dull gray area', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const palette = vividPaletteFromPixels(cover([
+    {rgb:[90,90,90],count:800}, {rgb:[180,128,35],count:120}, {rgb:[30,74,34],count:80},
+  ]));
+  const source = oklchFromHex('#b48023');
+  expect(oklchFromHex(palette.accent).h).toBeCloseTo(source.h, 0);
+  expect(palette.accent).not.toBe(MONOCHROME_PALETTE.accent);
+});
+
+it('keeps monochrome artwork neutral instead of turning cool shadows or tiny blue specks into the theme', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const palette = vividPaletteFromPixels(cover([
+    {rgb:[128,122,118],count:700}, {rgb:[18,20,30],count:280}, {rgb:[30,60,220],count:20},
+  ]));
+  expect(palette).toEqual({...MONOCHROME_PALETTE, gradient:[...NEUTRAL_GRADIENT]});
+  expect(oklchFromHex(palette.accent).c).toBeLessThan(0.001);
+  expect(gradientFromPixels(pixels(255,0,0,0))).toEqual(NEUTRAL_GRADIENT);
+});
+
+it('preserves actual blue and brown hues and separates primary and scrubber lightness', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  for (const rgb of [[35,90,210], [150,105,70], [30,150,75], [210,30,40]] as const) {
+    const sourceHex = '#' + rgb.map((channel) => channel.toString(16).padStart(2,'0')).join('');
+    const palette = vividPaletteFromPixels(pixels(rgb[0], rgb[1], rgb[2]));
+    const primary = oklchFromHex(palette.accent);
+    const source = oklchFromHex(sourceHex);
+    // Quantization and 8-bit output can round the hue by roughly one degree.
+    expect(Math.abs(primary.h - source.h)).toBeLessThan(2);
+    expect(primary.l).toBeCloseTo(0.82, 2);
+    expect(oklchFromHex(palette.scrubber!).l).toBeCloseTo(0.69, 2);
+    expect(contrast(palette.accent, palette.onAccent)).toBeGreaterThan(7);
+    expect(new Set(palette.gradient).size).toBe(4);
+  }
+});
+
+it('keeps the pale yellow paper and dark ink of a two-tone cover distinct', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  const palette = vividPaletteFromPixels(cover([
+    { rgb: [255, 237, 140], count: 740 }, { rgb: [33, 29, 26], count: 160 },
+    { rgb: [252, 218, 26], count: 100 },
+  ]));
+  const paper = oklchFromHex('#ffed8c');
+  const primary = oklchFromHex(palette.accent);
+  const slider = oklchFromHex(palette.scrubber!);
+  expect(primary.l).toBeCloseTo(paper.l, 2);
+  expect(primary.c).toBeCloseTo(paper.c, 2);
+  expect(Math.abs(primary.h - paper.h)).toBeLessThan(2);
+  expect(Math.abs(slider.h - paper.h)).toBeLessThan(2);
+  expect(slider.l).toBeGreaterThan(0.82);
+  expect(slider.l).toBeLessThan(primary.l);
+  const blobs = palette.gradient!.map((blob) => blob.slice(6, -1).split(' ').map(Number));
+  expect(blobs.some(([l, c]) => l < 0.4 && c < 0.035)).toBe(true);
+  expect(blobs.some(([l, c]) => l > 0.55 && c > 0.04 && c < 0.09)).toBe(true);
+});
+
+it('retains bright pastels above the old white-highlight cutoff', async () => {
+  const { vividPaletteFromPixels } = await import('./palette');
+  for (const [r, g, b] of [[255, 250, 155], [202, 255, 224]]) {
+    const palette = vividPaletteFromPixels(pixels(r, g, b));
+    expect(oklchFromHex(palette.accent).l).toBeGreaterThan(0.94);
+    expect(oklchFromHex(palette.accent).c).toBeGreaterThan(0.05);
+  }
 });

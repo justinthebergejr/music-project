@@ -6,26 +6,29 @@ import { CORAL_PALETTE, WHITE_PALETTE, customPalette, type ArtworkPalette } from
 
 /**
  * The app's accent for the listener's chosen scheme. Only the explicit Cover Art Inspired
- * choice samples artwork (off the audio animation loop); it shows white while nothing plays
- * or while the new cover is still being read, never the previous song's colors.
+ * choice samples artwork (off the audio animation loop). Keep the displayed palette while
+ * the next cover loads so AppShell can fade directly to its colors, without a neutral flash.
  */
 export function useAppPalette(scheme: ColorScheme, customAccent: string, artUrl: string | null): ArtworkPalette {
   const url = scheme === 'artwork' ? safeArtworkUrl(artUrl) : null;
-  const [sampled, setSampled] = useState<{ url: string; palette: ArtworkPalette } | null>(null);
+  const [sampled, setSampled] = useState<ArtworkPalette | null>(null);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url) {
+      setSampled(null);
+      return;
+    }
     const request = new AbortController();
     extractVividPalette(url, request.signal).then((palette) => {
-      if (!request.signal.aborted) setSampled({ url, palette });
+      if (!request.signal.aborted) setSampled(palette);
     }, () => {
-      if (!request.signal.aborted) setSampled({ url, palette: WHITE_PALETTE });
+      if (!request.signal.aborted) setSampled(WHITE_PALETTE);
     });
     return () => request.abort();
   }, [url]);
 
   const custom = useMemo(() => customPalette(customAccent), [customAccent]);
   if (scheme === 'custom') return custom;
-  if (scheme === 'artwork') return url && sampled?.url === url ? sampled.palette : WHITE_PALETTE;
+  if (scheme === 'artwork') return url ? sampled ?? WHITE_PALETTE : WHITE_PALETTE;
   return CORAL_PALETTE;
 }

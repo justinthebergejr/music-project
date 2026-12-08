@@ -395,7 +395,7 @@ export function SelectMenu<T extends string>({ value, options, onChange, label, 
             );
           })}
         </div>,
-        document.body,
+        trigger.current?.closest('.product-shell, .setup') ?? document.body,
       )}
     </div>
   );

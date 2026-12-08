@@ -44,25 +44,65 @@ Primary control tokens live on the shared shell:
 - **Custom Color**: one listener-picked accent. `customPalette()` lifts picks too dark to
   see on the window and chooses dark or white text on the accent by WCAG contrast.
 - **Cover Art Inspired**: an explicit opt-in. The accent follows the playing cover
-  (Material 3 Fidelity, so the cover's own hue survives); **white** while nothing plays or
-  while a new cover is still being read, never the previous song's colors.
+  using population- and vibrancy-scored dominant colors in OKLCH. Keep the displayed colors while
+  the next cover is sampled, then fade directly to its palette. Use **white** at startup
+  before any cover is ready, when there is no artwork, or when sampling fails.
 
 Only `features/theme/useAppPalette.ts` picks the accent, and only `AppShell` (and the
-setup screen) write it as CSS variables. Surfaces, text and hairlines never change with
-the scheme. Hover states use `var(--accent)` with a brightness filter, never a literal coral.
+setup screen) write it as CSS variables. Text and hairlines stay neutral across schemes. Hover states use `var(--accent)` with a brightness filter, never a literal coral.
+
+Default and Custom Color retain their solid charcoal surfaces. **Cover Art Inspired**
+uses a near-black `--window` (`#060708`) and four heavily blurred radial blobs, using at
+most three characteristic artwork hues. Darker covers use OKLCH L 0.35–0.48 and
+target C 0.14–0.20 before hue-preserving gamut mapping. Light artwork gets brighter
+blobs with chroma proportional to the original color. On single-hue covers with
+prominent dark ink, one blob keeps that dark tone. Dark amber needs lower chroma to remain amber
+on sRGB displays rather than clipping into red. Each blob spans 84% of the width and
+85% of the height, with a broad center and 82% opacity. A static
+2.5% monochrome grain layer prevents banding. The shared `AmbientBackground` fills the
+client, compact player sheet, theater and fullscreen. In theater, fade the covered
+panels so the same animated background continues uninterrupted from the toolbar
+and rail to the window edges. Main feed, rail and player cards
+use rgba(18,18,22,0.32), backdrop blur(40px) saturate(180%), a white/12% hairline and
+a white/9% inset top highlight. Headings use white and secondary text uses 72% white.
+The top player card also clips a 30% opacity, 56px blurred copy of the same 64px sample
+behind its content, fading toward the controls. Only the background is filtered.
+Menus retain dark, readable surfaces.
+Only `useAppPalette` → AppShell publishes the palette's CSS variables. Missing or unreadable
+art resets to neutral; pending art holds the current colors. Controls and ambient colors
+share a 1.2-second transition. Motion follows the listener's setting and the OS reduced-motion
+preference, independently of the audio/canvas loop. Play/pause and seek/volume use the
+shared accent in every view. Secondary buttons, dropdowns, speaker icons, and transport
+utilities use 70% white with neutral hover and pressed states. The Malice logo, active navigation
+icon, selected filter, play/pause buttons and filled progress bars carry the artwork
+color. Dropdown portals stay inside the themed shell. Preserve focus indicators, danger
+colors and readable text. Inactive lyrics stay sharp, with text opacity for emphasis.
+
+Seek/volume rails are 6px with neutral 16px thumbs and a dark separating ring. Primary fills
+use the extracted accent hue with dark icons/text. Lift darker colors to OKLCH L 0.82
+and keep brighter colors at their original lightness and chroma. Scrubbers use the
+same hue at L 0.69 via `--scrubber-accent` and brighten with light covers. Gamut mapping reduces chroma at fixed hue
+and lightness instead of clipping channels. Default and Custom
+Color retain their existing control treatment.
 
 ## Artwork palette pipeline
 
-The pipeline uses Google's `@material/material-color-utilities`, samples 64×64 artwork pixels, quantizes with Celebi,
-selects a source with Score, and derives dark roles (Tonal Spot for `paletteFromPixels`,
-Fidelity for the Cover Art Inspired scheme). Near-monochrome artwork gives silver;
-missing, pending or unreadable artwork gives white under Cover Art Inspired. Source changes cannot apply
-stale colors from a prior track. The contrast between primary and on-primary is tested.
+The pipeline samples artwork once at 64×64 and uses Celebi quantization to find up to
+six dominant colors. Cover Art Inspired ranks them by chroma × square-root population
+share, capping the scoring chroma at 0.16 so a saturated logo cannot dominate by
+vibrancy alone. Background hues need at least one-sixth the area of the largest
+eligible color. Gray/muddy clusters, tiny specks (under 2.5%), near-black pixels and white
+highlights do not set the accent. Pale colors with meaningful chroma remain eligible. Ambient roles favor the deepest rich hues with hue separation;
+primary and scrubber roles derive from the most characteristic vibrant hue. Monochrome
+artwork gets truly neutral gray, never a generic cool-blue fallback. The older Tonal
+Spot helper remains independent. Missing or unreadable artwork gives white. Pending covers keep
+the last displayed palette; cancelled requests cannot apply late colors. Clearing artwork
+or leaving the scheme clears that held palette. The contrast between primary and on-primary is tested.
 
 Palette extraction is separate from display: Tauri supplies bounded, allowlisted
 JPEG/PNG/WebP bytes so pixel sampling does not rely on remote image CORS headers.
 Do not weaken CSP or introduce a generic URL proxy. Browser preview uses normal CORS
-and may fall back to silver if a provider does not permit sampling. This is not a
+and falls back to white if a provider does not permit sampling. This is not a
 failure of audio playback or artwork display.
 
 ## Copy and hierarchy
