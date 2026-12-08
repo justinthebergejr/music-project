@@ -339,25 +339,31 @@ export function NowPlaying({
 
   const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
 
+  // Theater / Full screen / Collapse: a strip above the cover, or, while a music video
+  // plays, a bar over the top of the video that shows when the pointer is on it.
+  const topBar = (
+    <div className="np-top" onDoubleClick={(event) => event.stopPropagation()}>
+      {loaded && !expanded && (
+        <span className="np-views">
+          <button type="button" className="ghost-icon" aria-label="Theater view" title="Theater view"
+            onClick={() => switchView('theater')}><Icon name="theater" /></button>
+          <button type="button" className="ghost-icon" aria-label="Full screen" title="Full screen"
+            onClick={() => switchView('fullscreen')}><Icon name="fullscreen" /></button>
+        </span>
+      )}
+      {onCollapse && (
+        <button type="button" className="ghost-icon np-collapse" aria-label="Collapse player" title="Collapse player"
+          onClick={() => onCollapse(true)}>
+          <Icon name="panel-collapse" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div ref={panel} className="now-playing" data-sheet={sheet} data-compact={compactPlayer || undefined}>
       <section className="np-player" aria-label="Now playing">
-      <div className="np-top">
-        {loaded && !expanded && (
-          <span className="np-views">
-            <button type="button" className="ghost-icon" aria-label="Theater view" title="Theater view"
-              onClick={() => switchView('theater')}><Icon name="theater" /></button>
-            <button type="button" className="ghost-icon" aria-label="Full screen" title="Full screen"
-              onClick={() => switchView('fullscreen')}><Icon name="fullscreen" /></button>
-          </span>
-        )}
-        {onCollapse && (
-          <button type="button" className="ghost-icon np-collapse" aria-label="Collapse player" title="Collapse player"
-            onClick={() => onCollapse(true)}>
-            <Icon name="panel-collapse" />
-          </button>
-        )}
-      </div>
+      {!videoUrl && topBar}
       {/* Header for the folded player card; hidden by CSS until a tab opens. */}
         <div className="np-head" aria-hidden={!compactPlayer || undefined}>
           {/* The hero's own high-resolution image, kept mounted: it is already loaded and
@@ -378,6 +384,7 @@ export function NowPlaying({
         onMouseEnter={wakeHero} onMouseMove={wakeHero} onMouseLeave={leaveHero}
         onDoubleClick={() => { if (loaded && !expanded) switchView('theater'); }}>
         <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
+        {videoUrl && topBar}
         <div ref={heroPoster} className="video-poster" aria-hidden="true" />
         {videoUrl && currentTime && !expanded && (
           <MusicVideo url={videoUrl} currentTime={currentTime} playing={state === 'playing'} rate={playbackRate}

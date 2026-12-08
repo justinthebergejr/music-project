@@ -941,9 +941,29 @@ h1, h2, h3, p { margin: 0; }
   overflow: hidden;
   transition: height 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.np-top:hover, .np-top:focus-within { height: 44px; }
+.np-player > .np-top:hover, .np-player > .np-top:focus-within { height: 44px; }
 .np-top .ghost-icon { opacity: 0; translate: 0 -6px; transition: opacity 180ms ease, translate 320ms cubic-bezier(0.2, 0.8, 0.2, 1), background 0.15s, color 0.15s; }
-.np-top:hover .ghost-icon, .np-top:focus-within .ghost-icon { opacity: 1; translate: 0 0; }
+.np-player > .np-top:hover .ghost-icon, .np-player > .np-top:focus-within .ghost-icon { opacity: 1; translate: 0 0; }
+/* With Queue, Lyrics and Info folded away there's room, so the strip stays open. */
+.now-playing[data-sheet='none'] .np-player > .np-top { height: 44px; }
+.now-playing[data-sheet='none'] .np-player > .np-top .ghost-icon { opacity: 1; translate: 0 0; }
+/* Over a playing music video: a bar across the video's top edge, shown while the pointer is on the video. */
+.np-hero > .np-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  height: 48px;
+  align-items: center;
+  padding: 0 8px;
+  background: linear-gradient(180deg, #000000a6, #00000000);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+.np-hero > .np-top .ghost-icon { opacity: 1; translate: 0 0; color: #ffffffe0; }
+.np-hero > .np-top .ghost-icon:hover:not(:disabled) { color: #fff; background: #ffffff26; }
+/* Same wake/idle timing as the cursor: it hides once the pointer rests during playback. */
+.np-hero[data-controls='visible'] > .np-top, .np-hero > .np-top:focus-within { opacity: 1; pointer-events: auto; }
 .np-collapse { margin-left: auto; color: var(--muted); }
 /* Theater / full screen sit top left, opposite Collapse. */
 .np-views { display: flex; gap: 2px; }
@@ -2166,6 +2186,7 @@ h1, h2, h3, p { margin: 0; }
 /* No hover on touch: the top strip stays open. */
 .product-shell[data-layout='compact'] .np-top { height: 44px; }
 .product-shell[data-layout='compact'] .np-top .ghost-icon { opacity: 1; translate: 0 0; }
+.product-shell[data-layout='compact'] .np-hero > .np-top { opacity: 1; pointer-events: auto; }
 /* No rail in the compact layout: the theater spans the window below the title bar. */
 .product-shell[data-layout='compact'] { --nav-col: 0px; }
 .product-shell[data-layout='compact'] .video-theater[data-mode='theater'] { inset: var(--title-h) 0 0 var(--gap); }
