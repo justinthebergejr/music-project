@@ -1,0 +1,21 @@
+# Caddy in front of malice-server: automatic HTTPS plus a login.
+#
+# 1. Point an A record for the hostname at the server.
+# 2. Make a password hash:  caddy hash-password
+# 3. Replace the hostname and the hash below, add this block to /etc/caddy/Caddyfile,
+#    then:  caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+# The login covers the app and /api/* alike; the browser sends it with every request.
+
+malice.example.com {
+	basic_auth {
+		# user  bcrypt hash from `caddy hash-password`. This placeholder matches no
+		# password, so every login fails until you replace it.
+		listener $2a$14$YrKMsSAOEK5xNc21/0g0/.z3SRHfOb1fBW0U22w0utq338B9KaWxG
+	}
+
+	reverse_proxy 127.0.0.1:8787 {
+		# Stream audio/video to the browser as it arrives instead of buffering it.
+		flush_interval -1
+	}
+}

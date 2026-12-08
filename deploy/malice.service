@@ -1,0 +1,32 @@
+# Malice web server as a systemd *user* service (no root needed to run it).
+#
+#   cp deploy/malice.service ~/.config/systemd/user/malice.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now malice.service
+#   loginctl enable-linger "$USER"   # once, by an admin: keep it running after logout/reboot
+#
+# Paths assume the repo is checked out at ~/music-project and built with
+# `npm run build:web` and `npm run server` (or `cargo build --release --manifest-path server/Cargo.toml`).
+# The server has no login of its own: keep it on 127.0.0.1 and put a reverse proxy with
+# HTTPS and a login in front (see deploy/Caddyfile.example and docs/web.md).
+
+[Unit]
+Description=Malice web server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/music-project
+Environment=MALICE_ADDR=127.0.0.1:8787
+Environment=MALICE_WEB_DIR=%h/music-project/dist
+Environment=MALICE_DATA_DIR=%h/.local/share/malice
+# Optional sign-in (see docs/web.md). Keep secrets out of this file:
+# EnvironmentFile=-%h/.config/malice/env
+# Optional: send YouTube traffic through a residential proxy (datacenter IPs get bot checks).
+# Environment=HTTPS_PROXY=socks5://127.0.0.1:1080
+ExecStart=%h/music-project/server/target/release/malice-server
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -67,3 +67,79 @@ the server's; the browser can't clear it.
 - Google sign-in needs HTTPS for anything but your own computer.
 - YouTube is stricter with datacenter addresses than home ones; expect more
   "Sign in to confirm you're not a bot" failures from a VPS.
+
+## Run it on a Linux VPS
+
+This is how https://malice.justi.zone runs: `malice-server` as a systemd user service on
+`127.0.0.1`, with Caddy in front for HTTPS and a login. The config to copy is in
+[`deploy/`](../deploy).
+
+### 1. Build
+
+```sh
+git clone https://github.com/justinthebergejr/music-project ~/music-project
+cd ~/music-project
+npm ci
+npm run build:web
+cargo build --release --manifest-path server/Cargo.toml
+```
+
+No Rust? Install it for your user only:
+`curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal`.
+
+If the build stops with ``linker `cc` not found``, the box has no C toolchain. Install
+`gcc` (`apt install build-essential`, `pacman -S base-devel`). Without root, unpack a
+[Zig](https://ziglang.org/download/) release into your home directory and use it as the
+C compiler and linker:
+
+```sh
+mkdir -p ~/.local/zigcc
+printf '#!/bin/sh\nexec ~/zig/zig cc -target x86_64-linux-gnu "$@"\n' > ~/.local/zigcc/cc
+printf '#!/bin/sh\nexec ~/zig/zig c++ -target x86_64-linux-gnu "$@"\n' > ~/.local/zigcc/c++
+printf '#!/bin/sh\nexec ~/zig/zig ar "$@"\n' > ~/.local/zigcc/ar
+chmod +x ~/.local/zigcc/*
+PATH=~/.local/zigcc:$PATH CC=cc CXX=c++ AR=ar \
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=~/.local/zigcc/cc \
+  cargo build --release --manifest-path server/Cargo.toml
+```
+
+### 2. Run it as a service
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp deploy/malice.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now malice.service
+journalctl --user -u malice -f     # expect "[web] Malice is at http://127.0.0.1:8787"
+```
+
+A user service stops when you log out unless lingering is on. An admin turns it on
+once with `loginctl enable-linger <user>`.
+
+### 3. HTTPS and a login
+
+Point an A record at the server. Then add the block from
+[`deploy/Caddyfile.example`](../deploy/Caddyfile.example) to `/etc/caddy/Caddyfile`, with
+your hostname and a hash from `caddy hash-password`, and reload Caddy. Caddy gets the
+certificate by itself. The login covers the app and `/api/*` alike.
+
+If the DNS record goes through Cloudflare's proxy (orange cloud), set Cloudflare's SSL
+mode to **Full (strict)**. **DNS only** also works.
+
+### 4. Check it
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://malice.example.com/            # 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://malice.example.com/api/health  # 401
+curl -s -u listener:PASSWORD https://malice.example.com/api/health -X POST -d '{}'     # {"signIn":false}
+```
+
+### YouTube and datacenter IPs
+
+From a VPS, search, home and artist pages usually work, but playback can fail with
+`yt-dlp failed: Sign in to confirm you're not a bot`. YouTube blocks many datacenter IP
+ranges. This is not a bug in Malice. The fix is to send that traffic through a
+residential connection, for example a SOCKS proxy on a home machine reached over SSH or
+a VPN. Set `HTTPS_PROXY` (or `ALL_PROXY`) in the service, as commented in
+`deploy/malice.service`. The media fetcher uses it (`stream.rs`), and yt-dlp reads the
+same variables.
