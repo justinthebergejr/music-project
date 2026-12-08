@@ -15,29 +15,47 @@ export function useIntegrations({ native, song, playing, positionSec, durationSe
   discord: boolean; discordAppId: string; lastfm: boolean;
 }) {
   // ---- Discord: on song change, play/pause, and after a seek (the timestamps move).
+  // The position changes every tick, so a scheduled update must not be cancelled by the
+  // next render: it is kept in a ref and only replaced when what it would send changes.
   const lastSent = useRef<{ key: string; at: number; position: number } | null>(null);
+  const pending = useRef<{ key: string; timer: number } | null>(null);
+  const latest = useRef({ positionSec, durationSec });
+  latest.current = { positionSec, durationSec };
+  useEffect(() => () => { if (pending.current) window.clearTimeout(pending.current.timer); }, []);
   useEffect(() => {
     if (!native) return;
     if (!discord || !discordAppId || !song) {
+      if (pending.current) { window.clearTimeout(pending.current.timer); pending.current = null; }
       if (lastSent.current) { lastSent.current = null; void discordPresence(discordAppId, null).catch(() => undefined); }
       return;
     }
-    const key = `${song.id}|${playing}`;
+    const key = `${discordAppId}|${song.id}|${playing}`;
     const now = Date.now();
     const previous = lastSent.current;
+    if (previous?.key === 'failed' && now - previous.at < 15000) return;
     const expected = previous ? previous.position + (playing ? (now - previous.at) / 1000 : 0) : 0;
-    const jumped = previous !== null && Math.abs(expected - positionSec) > 4;
+    const jumped = previous !== null && previous.key === key && Math.abs(expected - positionSec) > 4;
+    const sendKey = jumped ? `${key}|${Math.round(positionSec)}` : key;
     if (previous && previous.key === key && !jumped) return;
-    // Discord rate-limits updates; a burst of skips sends the last one.
+    if (pending.current?.key === sendKey) return;
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    // Discord rate-limits updates; a burst of skips sends only the last one.
+    const sameSong = previous?.key.split('|')[1] === song.id;
     const timer = window.setTimeout(() => {
-      lastSent.current = { key, at: Date.now(), position: positionSec };
+      pending.current = null;
+      const { positionSec: position, durationSec: length } = latest.current;
+      lastSent.current = { key, at: Date.now(), position };
       void discordPresence(discordAppId, {
         title: song.title, artist: leadArtist(song) || 'Unknown artist', album: song.album ?? null,
-        artUrl: song.artUrl ?? null, positionSec, durationSec, playing,
-      }).catch((error: unknown) => console.info(`[discord] ${String(error)}`));
-    }, previous && previous.key.split('|')[0] === song.id ? 300 : 1200);
-    return () => window.clearTimeout(timer);
-  }, [native, discord, discordAppId, song, playing, positionSec, durationSec]);
+        artUrl: song.artUrl ?? null, positionSec: position, durationSec: length, playing,
+      }).then(() => console.info('[discord] status updated'), (error: unknown) => {
+        console.warn(`[discord] ${String(error)}`);
+        // Discord closed or not running: try again in a while, not on every tick.
+        lastSent.current = { key: 'failed', at: Date.now(), position: 0 };
+      });
+    }, sameSong ? 300 : 1200);
+    pending.current = { key: sendKey, timer };
+  }, [native, discord, discordAppId, song, playing, positionSec]);
 
   // ---- Last.fm: now playing at the start, a scrobble after half the song or 4 minutes
   // of actual listening (Last.fm's rule; songs under 30 s are never scrobbled).
