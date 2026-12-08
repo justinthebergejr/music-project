@@ -695,6 +695,28 @@ function VideoTheater({
     }
   };
 
+  /**
+   * In theater with a picture, the overlay answers to the picture itself: the pointer has
+   * to be over the video (or the control bar drawn on it), not the empty stage around it.
+   */
+  const overPicture = (x: number, y: number) => {
+    const root = stage.current;
+    if (!root || mode !== 'theater' || !pictureReady) return true;
+    const picture = root.querySelector('video.music-video, .video-poster-frame');
+    const bars = [...root.querySelectorAll('.vt-controls')]
+      .filter((element) => getComputedStyle(element).opacity !== '0');
+    return [picture, ...bars].some((element) => {
+      if (!element) return false;
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+  };
+  const track = (event: { clientX: number; clientY: number }) => {
+    if (overPicture(event.clientX, event.clientY)) { setPointerInside(true); wake(); return; }
+    window.clearTimeout(timer.current);
+    setPointerInside(false);
+    setIdle(false);
+  };
   const controlsHidden = (!pointerInside || (idle && playing)) && !keyboardNav;
   const showWindowChrome = mode === 'fullscreen' && customWindowControls();
 
@@ -724,8 +746,8 @@ function VideoTheater({
       }}>
       <div ref={scrim} className="vt-scrim" aria-hidden="true" />
       <div ref={stage} className="vt-stage" data-picture={pictureReady || undefined}
-        onMouseEnter={() => { setPointerInside(true); wake(); }}
-        onMouseMove={() => { setKeyboardNav(false); setPointerInside(true); wake(); }}
+        onMouseEnter={(event) => track(event)}
+        onMouseMove={(event) => { setKeyboardNav(false); track(event); }}
         onMouseLeave={() => { window.clearTimeout(timer.current); setPointerInside(false); setIdle(false); }}
         onDoubleClick={(event) => {
           if ((event.target as HTMLElement).closest('button, input')) return;
