@@ -57,7 +57,7 @@ export function SongAbout({ song, lyrics }: {
 
       {lead && (
         <section className="about-section" aria-label="About the artist">
-          <h2 className="queue-heading">About the artist</h2>
+          <h2 className="queue-heading">About the Artist</h2>
           <div className="np-card about-artist">
             <div className="about-banner">
               {banner && <img src={banner} alt="" referrerPolicy="no-referrer" />}

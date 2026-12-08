@@ -824,6 +824,8 @@ h1, h2, h3, p { margin: 0; }
   top: 0;
   right: 0;
   bottom: 0;
+  /* Size container: the player's glow is sized to the column (100cqh). */
+  container-type: size;
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -922,7 +924,6 @@ h1, h2, h3, p { margin: 0; }
 .now-playing[data-folding] .np-context { justify-content: flex-end; }
 .now-playing[data-folding] .np-context-body { contain: layout paint; }
 .now-playing[data-folding] .np-top, .now-playing[data-folding] .np-top .ghost-icon { transition: none; }
-.product-shell[data-ambient] .now-playing[data-folding] .np-player::before { bottom: auto; height: var(--fold-glow-h); }
 /* Each view eases in when it opens or the tab changes; a closing view fades as the card folds. */
 .np-view { animation: np-view-in 300ms 60ms ease both; }
 .np-context-body[data-view='lyrics'] .np-view { height: 100%; }
@@ -1312,16 +1313,16 @@ h1, h2, h3, p { margin: 0; }
 .queue-section { display: flex; flex-direction: column; gap: 6px; }
 .queue-section + .queue-section { margin-top: 8px; }
 .queue-heading {
+  /* Same face as the Clear action beside it, in bold and title case: a quiet section title. */
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 8px;
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--text);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
+.queue-heading .summary-meta { font-size: 12px; font-weight: 600; }
 .queue-played > summary { cursor: pointer; list-style: none; padding-block: 4px; border-radius: 6px; }
 .queue-played > summary::-webkit-details-marker { display: none; }
 .queue-played > summary:hover { color: var(--text); }
@@ -1833,7 +1834,7 @@ h1, h2, h3, p { margin: 0; }
 .about-skeleton { padding: 12px 14px; gap: 8px; }
 .about-skeleton span { height: 12px; }
 
-.song-about .queue-heading { padding: 0 2px; font-size: 11px; letter-spacing: 0.1em; color: #a59c98; }
+.song-about .queue-heading { padding: 0 2px; }
 .about-artist-row .art { width: 48px; }
 
 /* ---- Lyrics mode in the side panel: small header, lyrics fill, controls below ----- */
@@ -2411,9 +2412,14 @@ h1, h2, h3, p { margin: 0; }
 .product-shell[data-ambient] .np-player::before {
   content: '';
   position: absolute;
-  inset: 0;
   z-index: -1;
   pointer-events: none;
+  /*
+   * Sized to the whole player column, not the card, so folding the card for Queue, Lyrics
+   * or Info only uncovers or covers it: it never re-blurs, rescales or shifts its fade.
+   */
+  inset: 0 0 auto;
+  height: 100cqh;
   background: var(--player-glow, none) center / cover no-repeat;
   filter: blur(56px);
   opacity: 0.3;
