@@ -35,13 +35,26 @@ export interface MusicArtist {
   kind: 'artist' | 'channel';
   /** YouTube's badge: official artist channel, or verified. */
   verified: 'artist' | 'verified' | null;
+  /** Whether the signed-in account follows the artist; null when unknown or signed out. */
+  subscribed: boolean | null;
 }
 export interface HomeChip { title: string; params: string }
 export interface HomeShelf { title: string; strapline: string | null; layout: 'list' | 'cards'; items: MusicItem[] }
 export interface MusicHome { chips: HomeChip[]; shelves: HomeShelf[]; continuation: string | null }
+export interface PlaylistHeader {
+  title: string | null;
+  description: string | null;
+  privacy: 'PUBLIC' | 'UNLISTED' | 'PRIVATE' | null;
+  /** The signed-in account can edit this playlist. */
+  owned: boolean;
+}
 export interface MusicPage {
   items: MusicItem[];
   continuation: string | null;
+  /** A playlist's own details, on its first page when signed in. */
+  header?: PlaylistHeader | null;
+  /** Row IDs for removing songs from the account's own playlist, aligned with `items`. */
+  setVideoIds?: string[] | null;
 }
 
 /** Browsing is metadata-only. Audio is resolved lazily by the existing player. */

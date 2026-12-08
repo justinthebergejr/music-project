@@ -15,8 +15,8 @@
         "title": "Malice",
         "width": 1280,
         "height": 860,
-        "minWidth": 900,
-        "minHeight": 640,
+        "minWidth": 240,
+        "minHeight": 420,
         "decorations": false
       }
     ],

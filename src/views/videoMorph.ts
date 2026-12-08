@@ -18,6 +18,7 @@ export interface VideoOrigin {
 /** No morphs: the user asked for less motion, or the engine has no Web Animations (tests). */
 export function reducedMotion(): boolean {
   if (typeof Element === 'undefined' || typeof Element.prototype.animate !== 'function') return true;
+  if (document.documentElement.dataset.motion === 'reduce') return true;
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 

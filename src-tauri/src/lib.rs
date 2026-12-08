@@ -12,7 +12,11 @@ mod media_cache;
 mod media_server;
 mod sidecar;
 mod music;
+mod music_actions;
 mod lyrics;
+mod keylock;
+mod integrations;
+mod logos;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -25,12 +29,19 @@ use tauri::{Emitter, Manager, State};
 /// The library document is small. A larger value is either corruption or a caller
 /// trying to make the app allocate without bound.
 const MAX_LIBRARY_BYTES: u64 = 16 * 1024 * 1024;
+/// A music video at least this tall is taken at once; shorter ones wait briefly for better.
+const HD_HEIGHT: u32 = 1000;
 
 struct AppState {
     media: MediaServer,
     cache_dir: PathBuf,
     /// Downloads in flight, so a second play of the same track reuses the first.
     streams: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<stream::Growing>>>>,
+    /// One lookup/download per song (and per music video) at a time; see `keylock.rs`.
+    jobs: std::sync::Arc<keylock::KeyLocks>,
+    /// The song the listener asked to play last (not a prefetch). Older requests still
+    /// resolving give up, and an older song's download stops, once it changes.
+    wanted_audio: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 #[derive(serde::Serialize)]
@@ -38,9 +49,12 @@ struct AppState {
 struct StreamResponse {
     url: String,
     path: String,
-    /// `cache`, `fast`, `stream` (yt-dlp lookup) or `download` (full yt-dlp fallback).
+    /// `cache`, `fast`, `stream` (yt-dlp lookup), `pipe` (yt-dlp downloading as it plays)
+    /// or `download` (full yt-dlp fallback).
     via: &'static str,
     resolve_ms: u64,
+    /// The song's length in seconds when the lookup reported it.
+    duration_sec: Option<f64>,
 }
 
 #[derive(serde::Serialize)]
@@ -81,6 +95,14 @@ mod response_tests {
         assert_eq!(json["bytes"], 100);
         assert_eq!(json["evictedPaths"], serde_json::json!(["removed.m4a"]));
     }
+}
+
+/// An artist's logo (PNG bytes; empty when there is none) for the artist page.
+#[tauri::command]
+async fn artist_logo(app: tauri::AppHandle, artist_id: String, name: String) -> Result<tauri::ipc::Response, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| format!("no cache directory: {e}"))?;
+    tauri::async_runtime::spawn_blocking(move || logos::logo(&dir, &artist_id, &name).map(|bytes| tauri::ipc::Response::new(bytes.unwrap_or_default())))
+        .await.map_err(|_| "Logo task failed".to_string())?
 }
 
 /// Read only allowlisted, bounded artwork bytes for Material 3 palette sampling.
@@ -148,6 +170,61 @@ async fn music_home(app: tauri::AppHandle, state: State<'_, account::AccountStat
     }).await.map_err(|_| "Music task failed".to_string())?
 }
 
+/// Discord "Listening to" status; `None` clears it.
+#[tauri::command]
+async fn discord_presence(app: tauri::AppHandle, app_id: String, presence: Option<integrations::Presence>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<integrations::Discord>().update(&app_id, presence))
+        .await.map_err(|_| "Discord task failed".to_string())?
+}
+
+#[tauri::command]
+fn lastfm_status() -> integrations::LastfmStatus { integrations::lastfm_status() }
+
+#[tauri::command]
+async fn lastfm_set_keys(api_key: Option<String>, secret: Option<String>) -> Result<integrations::LastfmStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || integrations::lastfm_set_keys(api_key, secret)).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_begin() -> Result<(String, String), String> {
+    tauri::async_runtime::spawn_blocking(integrations::lastfm_begin).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_finish(token: String) -> Result<integrations::LastfmStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || integrations::lastfm_finish(&token)).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_sign_out() -> Result<integrations::LastfmStatus, String> {
+    tauri::async_runtime::spawn_blocking(integrations::lastfm_sign_out).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_track(scrobble: integrations::Scrobble) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || integrations::lastfm_track(scrobble)).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+/// The system's sound output settings (the web view can't choose a device itself).
+#[tauri::command]
+fn open_sound_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.Sound-Settings.extension").spawn();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("cmd").args(["/C", "start", "", "ms-settings:sound"]).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let result: std::io::Result<std::process::Child> = Err(std::io::Error::other("not supported here"));
+    result.map(|_| ()).map_err(|e| format!("Could not open sound settings ({e})"))
+}
+
+/// Songs to keep playing after the queue ends (Autoplay similar songs).
+#[tauri::command]
+async fn music_radio(state: State<'_, account::AccountState>, video_id: String) -> Result<Vec<music::Item>, String> {
+    let session = state.session();
+    tauri::async_runtime::spawn_blocking(move || music::radio(&video_id, session.as_ref().map(|s| s.auth())))
+        .await.map_err(|_| "Music task failed".to_string())?
+}
+
 /// The music video for a track, if there is one worth showing (see `music::music_video`).
 #[tauri::command]
 async fn music_video_for(state: State<'_, account::AccountState>, video_id: String, title: String, artist: String) -> Result<Option<String>, String> {
@@ -157,16 +234,34 @@ async fn music_video_for(state: State<'_, account::AccountState>, video_id: Stri
     }).await.map_err(|_| "Music task failed".to_string())?
 }
 
-/// Synced lyrics for the song playing now, from the first provider that has them.
+/// Synced lyrics for the song playing now, from the first chosen provider that has them.
 #[tauri::command]
-async fn lyrics_for(title: String, artist: String, album: Option<String>, duration_sec: u64, video_id: Option<String>) -> Result<Option<lyrics::Lyrics>, String> {
+async fn lyrics_for(title: String, artist: String, album: Option<String>, duration_sec: u64, video_id: Option<String>,
+    providers: Option<Vec<String>>) -> Result<Option<lyrics::Lyrics>, String> {
     if title.len() > 500 || artist.len() > 500 || album.as_ref().is_some_and(|a| a.len() > 500) {
         return Err("Invalid song details".into());
     }
+    let providers = providers.unwrap_or_default();
+    if providers.len() > 16 || providers.iter().any(|p| p.len() > 40) { return Err("Invalid lyrics sources".into()); }
     let video_id = video_id.filter(|id| id.len() == 11);
-    let query = lyrics::Query { title, artist, album: album.filter(|a| !a.trim().is_empty()), duration_sec, video_id };
+    let query = lyrics::Query { title, artist, album: album.filter(|a| !a.trim().is_empty()), duration_sec, video_id, providers };
     tauri::async_runtime::spawn_blocking(move || lyrics::lyrics_for(&query))
         .await.map_err(|_| "Lyrics task failed".to_string())
+}
+
+/// Save (or clear, with `null`) the listener's Musixmatch token in the OS credential store.
+#[tauri::command]
+async fn lyrics_token_set(token: Option<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        lyrics::set_user_token(token.as_deref().filter(|t| !t.trim().is_empty()))?;
+        Ok(lyrics::has_user_token())
+    }).await.map_err(|_| "Lyrics task failed".to_string())?
+}
+
+/// Whether a Musixmatch token is saved. The token itself never goes to the webview.
+#[tauri::command]
+async fn lyrics_token_status() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(lyrics::has_user_token).await.map_err(|_| "Lyrics task failed".to_string())
 }
 
 /// A video-only stream for the player's muted video layer. Audio never comes from here.
@@ -175,11 +270,14 @@ async fn video_stream(app: tauri::AppHandle, state: State<'_, AppState>, video_i
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
     let streams = state.streams.clone();
+    let jobs = state.jobs.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let key = format!("video:{video_id}");
+        let job = jobs.get(&key);
+        let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(path) = stream::cached_video(&cache_dir, &video_id) {
             return Ok(media.url_for(&media.register(path)));
         }
-        let key = format!("video:{video_id}");
         {
             let mut active = streams.lock().map_err(|_| "Stream state unavailable")?;
             active.retain(|_, g| !g.failed() && !g.complete());
@@ -188,37 +286,46 @@ async fn video_stream(app: tauri::AppHandle, state: State<'_, AppState>, video_i
             }
         }
         let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
-        let bin = bootstrap::locate(&data_dir);
-        let (tx, rx) = std::sync::mpsc::channel();
-        if let Some(bin) = bin {
-            let (cache_dir, video_id) = (cache_dir.clone(), video_id.clone());
-            std::thread::spawn(move || { let _ = tx.send(sidecar::video_stream_info(&bin, &video_id, &cache_dir)); });
-        } else {
-            let _ = tx.send(Err("yt-dlp is not installed yet".into()));
+        let started = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel::<(&'static str, Result<(stream::StreamInfo, u32), String>)>();
+        if let Some(bin) = bootstrap::locate(&data_dir) {
+            let (tx, cache_dir, video_id) = (tx.clone(), cache_dir.clone(), video_id.clone());
+            // yt-dlp's choice is the best the platform plays well; treat it as full height.
+            std::thread::spawn(move || { let _ = tx.send(("yt-dlp", sidecar::video_stream_info(&bin, &video_id, &cache_dir).map(|i| (i, 1080)))); });
         }
-        // Some YouTube clients only offer SD. Below 1080p, wait a little for yt-dlp (which
-        // asks for up to 1440p) and keep the fast answer only if yt-dlp has nothing better.
-        let fast = app.state::<fast_resolver::FastResolver>()
-            .resolve_video(&app, &video_id, std::time::Duration::from_secs(6));
-        let info = match fast {
-            Ok((info, height)) if height >= 1080 => info,
-            Ok((info, height)) => {
-                eprintln!("[video] {video_id} fast path only {height}p; checking yt-dlp");
-                // Short wait: a quick picture now beats a sharper one much later.
-                match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-                    Ok(Ok(better)) => better,
-                    _ => info,
+        {
+            let (tx, app, video_id) = (tx.clone(), app.clone(), video_id.clone());
+            std::thread::spawn(move || {
+                let found = app.state::<fast_resolver::FastResolver>().resolve_video(&app, &video_id, std::time::Duration::from_secs(8));
+                let _ = tx.send(("fast", found));
+            });
+        }
+        drop(tx);
+        // First HD answer wins. A sub-1080p answer is kept, but yt-dlp gets a few more
+        // seconds to offer something sharper: a quick picture beats a sharper one much later.
+        let deadline = started + std::time::Duration::from_secs(45);
+        let mut best: Option<(stream::StreamInfo, u32, &'static str)> = None;
+        let mut last_error = String::from("no video stream found");
+        loop {
+            let wait = match &best {
+                Some(_) => std::time::Duration::from_secs(4).min(deadline.saturating_duration_since(std::time::Instant::now())),
+                None => deadline.saturating_duration_since(std::time::Instant::now()),
+            };
+            let Ok((via, found)) = rx.recv_timeout(wait) else { break };
+            match found {
+                // Cinematic crops (1920×1038 and the like) count as full HD.
+                Ok((info, height)) if height >= HD_HEIGHT => { best = Some((info, height, via)); break; }
+                Ok((info, height)) => {
+                    eprintln!("[video] {video_id} {via} only {height}p");
+                    if best.as_ref().is_none_or(|(_, h, _)| height > *h) { best = Some((info, height, via)); }
                 }
+                Err(error) => { eprintln!("[video] {video_id} {via} failed: {error}"); last_error = error; }
             }
-            Err(error) => {
-                eprintln!("[video] {video_id} fast path skipped: {error}");
-                rx.recv_timeout(std::time::Duration::from_secs(45))
-                    .map_err(|_| "yt-dlp video lookup timed out".to_string())??
-            }
-        };
+        }
+        let (info, height, via) = best.ok_or(last_error)?;
         let growing = stream::start_video(&info, &cache_dir, &video_id)?;
         if let Ok(mut active) = streams.lock() { active.insert(key, growing.clone()); }
-        eprintln!("[video] {video_id} streaming");
+        eprintln!("[video] {video_id} streaming {height}p via {via} after {}ms", started.elapsed().as_millis());
         Ok(media.url_for(&media.register_growing(growing)))
     }).await.map_err(|e| format!("video task failed: {e}"))?
 }
@@ -229,6 +336,75 @@ async fn music_artist(state: State<'_, account::AccountState>, id: String) -> Re
     let session = state.session();
     tauri::async_runtime::spawn_blocking(move || music::artist(&id, session.as_ref().map(|s| s.auth())))
         .await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Runs a signed-in account action on a worker thread. A session that expired is renewed
+/// through Google once, then the action is retried with the fresh cookies.
+async fn signed_in<T, F>(app: tauri::AppHandle, work: F) -> Result<T, String>
+where T: Send + 'static, F: for<'a> Fn(music::Auth<'a>) -> Result<T, String> + Send + 'static {
+    app.state::<account::AccountState>().session().ok_or("Not connected")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<account::AccountState>();
+        let session = state.session().ok_or("Not connected")?;
+        match work(session.auth()) {
+            Err(error) if error == "Sign-in expired" && account::refresh(&app, &state) == Ok(true) => {
+                let session = state.session().ok_or("Not connected")?;
+                work(session.auth())
+            }
+            other => other,
+        }
+    }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Like, dislike, or clear the rating on a song.
+#[tauri::command]
+async fn music_rate(app: tauri::AppHandle, video_id: String, rating: music_actions::Rating) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::rate(&video_id, rating, auth)).await
+}
+
+/// Save a playlist to the library, or remove it.
+#[tauri::command]
+async fn playlist_save(app: tauri::AppHandle, id: String, saved: bool) -> Result<(), String> {
+    let rating = if saved { music_actions::Rating::Like } else { music_actions::Rating::None };
+    signed_in(app, move |auth| music_actions::rate_playlist(&id, rating, auth)).await
+}
+
+/// The account's rating of a song.
+#[tauri::command]
+async fn music_rating(app: tauri::AppHandle, video_id: String) -> Result<music_actions::Rating, String> {
+    signed_in(app, move |auth| music_actions::rating(&video_id, auth)).await
+}
+
+/// Follow or unfollow an artist.
+#[tauri::command]
+async fn music_follow(app: tauri::AppHandle, channel_id: String, follow: bool) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::subscribe(&channel_id, follow, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_create(app: tauri::AppHandle, title: String, description: String, privacy: music_actions::Privacy,
+    video_ids: Vec<String>) -> Result<String, String> {
+    signed_in(app, move |auth| music_actions::create_playlist(&title, &description, privacy, &video_ids, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_edit(app: tauri::AppHandle, id: String, edit: music_actions::PlaylistEdit) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::edit_playlist(&id, &edit, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_add(app: tauri::AppHandle, id: String, video_ids: Vec<String>) -> Result<usize, String> {
+    signed_in(app, move |auth| music_actions::add_to_playlist(&id, &video_ids, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_remove(app: tauri::AppHandle, id: String, video_id: String, set_video_id: String) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::remove_from_playlist(&id, &video_id, &set_video_id, auth)).await
+}
+
+#[tauri::command]
+async fn playlist_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    signed_in(app, move |auth| music_actions::delete_playlist(&id, auth)).await
 }
 
 /// Display name and avatar URL only. Never carries cookies or other session material.
@@ -446,8 +622,11 @@ async fn resolve_track(
 ) -> Result<ResolvedResponse, String> {
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
+    let jobs = state.jobs.clone();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<ResolvedResponse, String> {
+        let job = jobs.get(&format!("audio:{}", keylock::video_id_of(&url).unwrap_or_else(|| url.clone())));
+        let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let data_dir = app
             .path()
             .app_data_dir()
@@ -485,62 +664,141 @@ async fn resolve_track(
 /// Play-by-id for browse/queue playback: a finished cache file, else a progressive
 /// stream that starts after its first chunk, else the full yt-dlp download.
 #[tauri::command]
-async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_id: String) -> Result<StreamResponse, String> {
+async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_id: String, prefetch: Option<bool>)
+    -> Result<StreamResponse, String> {
+    // A prefetch never falls back to a full download: that ties up the song's job lock for
+    // minutes, and the listener may never reach the song anyway.
+    let prefetch = prefetch.unwrap_or(false);
     let cache_dir = state.cache_dir.clone();
     let media = state.media.clone();
     let streams = state.streams.clone();
+    let jobs = state.jobs.clone();
+    let wanted = state.wanted_audio.clone();
+    if !prefetch {
+        // A new song to play: the one asked for before it is no longer wanted. Stop its
+        // download if it has one (the listener skipped past it); a lookup for it still
+        // running gives up at its next check below.
+        let previous = wanted.lock().ok().and_then(|mut w| w.replace(video_id.clone()));
+        if let Some(previous) = previous.filter(|p| *p != video_id) {
+            if let Ok(mut active) = streams.lock() {
+                if let Some(growing) = active.get(&previous).filter(|g| !g.complete()).cloned() {
+                    eprintln!("[stream] {previous} skipped, download stopped");
+                    growing.cancel();
+                    active.remove(&previous);
+                }
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || -> Result<StreamResponse, String> {
         let started = std::time::Instant::now();
-        let done = |url: String, path: &std::path::Path, via| Ok(StreamResponse {
+        let superseded = || !prefetch && wanted.lock().map(|w| w.as_deref() != Some(video_id.as_str())).unwrap_or(false);
+        // A second request for this song waits here, then reuses the first one's result.
+        let job = jobs.get(&format!("audio:{video_id}"));
+        let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if superseded() { return Err("Superseded".into()); }
+        let done = |url: String, path: &std::path::Path, via, duration_sec: Option<f64>| Ok(StreamResponse {
             url, path: path.to_string_lossy().into_owned(), via, resolve_ms: started.elapsed().as_millis() as u64,
+            duration_sec,
         });
         if let Some(path) = stream::cached_file(&cache_dir, &video_id) {
             let id = media.register(path.clone());
-            return done(media.url_for(&id), &path, "cache");
+            return done(media.url_for(&id), &path, "cache", None);
         }
         {
             let mut active = streams.lock().map_err(|_| "Stream state unavailable")?;
             active.retain(|_, g| !g.failed() && !g.complete());
             if let Some(growing) = active.get(&video_id).cloned() {
                 let id = media.register_growing(growing.clone());
-                return done(media.url_for(&id), &growing.path, "stream");
+                return done(media.url_for(&id), &growing.path, "stream", growing.duration());
             }
         }
         let data_dir = app.path().app_data_dir().map_err(|e| format!("no app data directory: {e}"))?;
         let bin = bootstrap::locate(&data_dir).ok_or("yt-dlp is not installed yet")?;
-        // yt-dlp's lookup starts right away, alongside the fast path, so falling back
-        // costs no extra time.
-        let (tx, rx) = std::sync::mpsc::channel();
+        // Both lookups start at once and the first usable answer wins. The fast path used
+        // to get its full timeout before yt-dlp's answer was even looked at, which cost
+        // every song several seconds wherever the fast path does not work.
+        let (tx, rx) = std::sync::mpsc::channel::<(&'static str, Result<stream::StreamInfo, String>)>();
         {
-            let (bin, cache_dir, video_id) = (bin.clone(), cache_dir.clone(), video_id.clone());
-            std::thread::spawn(move || { let _ = tx.send(sidecar::stream_info(&bin, &video_id, &cache_dir)); });
+            let (tx, bin, cache_dir, video_id) = (tx.clone(), bin.clone(), cache_dir.clone(), video_id.clone());
+            std::thread::spawn(move || { let _ = tx.send(("stream", sidecar::stream_info(&bin, &video_id, &cache_dir))); });
         }
-        let fast = app.state::<fast_resolver::FastResolver>()
-            .resolve(&app, &video_id, std::time::Duration::from_secs(6))
-            .and_then(|info| stream::start(&info, &cache_dir, &video_id));
-        let (streamed, via) = match fast {
-            Ok(growing) => (Ok(growing), "fast"),
-            Err(error) => {
-                eprintln!("[stream] {video_id} fast path skipped: {error}");
-                let info = rx.recv_timeout(std::time::Duration::from_secs(45))
-                    .map_err(|_| "yt-dlp stream lookup timed out".to_string()).and_then(|r| r);
-                (info.and_then(|info| stream::start(&info, &cache_dir, &video_id)), "stream")
+        {
+            let (tx, app, video_id) = (tx.clone(), app.clone(), video_id.clone());
+            std::thread::spawn(move || {
+                let found = app.state::<fast_resolver::FastResolver>().resolve(&app, &video_id, std::time::Duration::from_secs(8));
+                let _ = tx.send(("fast", found));
+            });
+        }
+        drop(tx);
+        let deadline = started + std::time::Duration::from_secs(45);
+        let mut streamed: Result<(std::sync::Arc<stream::Growing>, &'static str), String> = Err("no stream found".into());
+        // yt-dlp's answer, kept for the piped fallback if our own download is refused.
+        let mut ytdlp_info: Option<stream::StreamInfo> = None;
+        // Wait in short slices so a skip while this is still looking things up ends it.
+        let mut answers = 0;
+        while answers < 2 && std::time::Instant::now() < deadline {
+            let (via, found) = match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(answer) => answer,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if superseded() { eprintln!("[stream] {video_id} skipped while loading"); return Err("Superseded".into()); }
+                    continue;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            answers += 1;
+            if superseded() { eprintln!("[stream] {video_id} skipped while loading"); return Err("Superseded".into()); }
+            if via == "stream" { if let Ok(info) = &found { ytdlp_info = Some(info.clone()); } }
+            let started_stream = found.and_then(|info| {
+                let growing = stream::start(&info, &cache_dir, &video_id)?;
+                growing.set_duration(info.duration);
+                Ok(growing)
+            });
+            match started_stream {
+                Ok(growing) => { streamed = Ok((growing, via)); break; }
+                Err(error) => {
+                    eprintln!("[stream] {video_id} {via} path failed: {error}");
+                    streamed = Err(error);
+                }
             }
-        };
+        }
         match streamed {
-            Ok(growing) => {
+            Ok((growing, via)) => {
                 if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
                 let id = media.register_growing(growing.clone());
                 eprintln!("[stream] {video_id} via {via}, playable after {}ms", started.elapsed().as_millis());
-                done(media.url_for(&id), &growing.path, via)
+                done(media.url_for(&id), &growing.path, via, growing.duration())
             }
             Err(error) => {
+                // googlevideo refused our range requests; yt-dlp's own downloader usually
+                // still gets through. Stream its output so the song starts after one chunk.
+                if superseded() { return Err("Superseded".into()); }
+                let piped = match &ytdlp_info {
+                    Some(info) => stream::start_piped(&bin, info, &cache_dir, &video_id).map(|growing| {
+                        growing.set_duration(info.duration);
+                        growing
+                    }),
+                    None => Err("no yt-dlp stream info".into()),
+                };
+                match piped {
+                    Ok(growing) => {
+                        if let Ok(mut active) = streams.lock() { active.insert(video_id.clone(), growing.clone()); }
+                        let id = media.register_growing(growing.clone());
+                        eprintln!("[stream] {video_id} via yt-dlp pipe, playable after {}ms", started.elapsed().as_millis());
+                        return done(media.url_for(&id), &growing.path, "pipe", growing.duration());
+                    }
+                    Err(piped_error) => eprintln!("[stream] {video_id} yt-dlp pipe failed: {piped_error}"),
+                }
+                if prefetch {
+                    eprintln!("[stream] {video_id} prefetch gave up: {error}");
+                    return Err("Stream unavailable".into());
+                }
+                if superseded() { return Err("Superseded".into()); }
                 eprintln!("[stream] {video_id} falling back to full download: {error}");
                 let url = format!("https://www.youtube.com/watch?v={video_id}");
                 let resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
                 let path = PathBuf::from(&resolved.path);
                 let id = media.register(path.clone());
-                done(media.url_for(&id), &path, "download")
+                done(media.url_for(&id), &path, "download", Some(resolved.duration).filter(|d| *d > 0.0))
             }
         }
     }).await.map_err(|e| format!("resolver task failed: {e}"))?
@@ -599,6 +857,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(account::AccountState::default())
         .manage(fast_resolver::FastResolver::default())
+        .manage(integrations::Discord::default())
         .on_window_event(|window, event| {
             // Hidden helper windows must not keep the app alive after the main window closes.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
@@ -617,7 +876,7 @@ pub fn run() {
             // Use the same spelling as resolved media paths (including Windows'
             // extended path prefix), so exact eviction invalidation matches them.
             let cache_dir = cache_dir.canonicalize()?;
-            app.manage(AppState { media, cache_dir, streams: Default::default() });
+            app.manage(AppState { media, cache_dir, streams: Default::default(), jobs: Default::default(), wanted_audio: Default::default() });
 
             // Bring back a saved YouTube session without blocking startup.
             let handle = app.handle().clone();
@@ -655,7 +914,28 @@ pub fn run() {
             music_artist,
             music_home,
             music_video_for,
+            music_radio,
+            artist_logo,
+            discord_presence,
+            lastfm_status,
+            lastfm_set_keys,
+            lastfm_begin,
+            lastfm_finish,
+            lastfm_sign_out,
+            lastfm_track,
+            open_sound_settings,
+            music_rate,
+            music_rating,
+            music_follow,
+            playlist_create,
+            playlist_edit,
+            playlist_add,
+            playlist_remove,
+            playlist_delete,
+            playlist_save,
             lyrics_for,
+            lyrics_token_set,
+            lyrics_token_status,
             video_stream,
             account_profile,
             account_status,

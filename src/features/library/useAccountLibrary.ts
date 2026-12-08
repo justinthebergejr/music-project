@@ -59,12 +59,14 @@ export function useAccountLibrary(connected: boolean) {
     for (const section of SECTIONS) void load(section, null);
   }, [connected, load]);
 
+  const reload = useCallback((section: LibrarySection) => { void load(section, null); }, [load]);
+
   return {
     sections,
     more: (section: LibrarySection) => {
       const state = sections[section];
       if (state.continuation && !state.busy) void load(section, state.continuation);
     },
-    reload: (section: LibrarySection) => void load(section, null),
+    reload,
   };
 }

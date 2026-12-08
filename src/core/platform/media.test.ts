@@ -20,7 +20,7 @@ describe('media resolution cache', () => {
       url: 'http://127.0.0.1/m/token/browse', path: '/cache/browse.m4a',
     });
     await resolveTrackSource(track);
-    expect(mocks.invoke).toHaveBeenCalledWith('stream_track', { videoId: 'browse-id01' });
+    expect(mocks.invoke).toHaveBeenCalledWith('stream_track', { videoId: 'browse-id01', prefetch: false });
   });
 
   it('keeps warm playback URLs unless Rust reports that their file was actually deleted', async () => {
@@ -41,7 +41,7 @@ describe('media resolution cache', () => {
       url: 'http://127.0.0.1/m/token/refetched', path: '/cache/warm.m4a',
     });
     expect(await resolveTrackSource(track)).toBe('http://127.0.0.1/m/token/refetched');
-    expect(mocks.invoke).toHaveBeenLastCalledWith('stream_track', { videoId: 'warmtrack01' });
+    expect(mocks.invoke).toHaveBeenLastCalledWith('stream_track', { videoId: 'warmtrack01', prefetch: false });
   });
   it('retains artist, album, and artwork in the Track returned by the resolver', async () => {
     mocks.invoke.mockResolvedValue({

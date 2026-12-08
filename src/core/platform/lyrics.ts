@@ -5,7 +5,8 @@ const MAX_LINES = 2000;
 const MAX_WORDS = 400;
 
 /** Lyrics for a song from the first provider that has them, or null. Never cached on disk. */
-export async function lyricsFor(title: string, artist: string, album: string | null, durationSec: number, videoId: string | null = null): Promise<Lyrics | null> {
+export async function lyricsFor(title: string, artist: string, album: string | null, durationSec: number,
+  videoId: string | null = null, providers: string[] | null = null): Promise<Lyrics | null> {
   if (!title.trim()) return null;
   let raw: unknown;
   try {
@@ -13,6 +14,7 @@ export async function lyricsFor(title: string, artist: string, album: string | n
       title: title.slice(0, 300), artist: artist.slice(0, 300), album: album?.slice(0, 300) ?? null,
       durationSec: Math.max(0, Math.round(durationSec)),
       videoId: videoId && /^[\w-]{11}$/u.test(videoId) ? videoId : null,
+      providers: providers?.slice(0, 16) ?? null,
     });
   } catch {
     throw new Error('Lyrics unavailable');

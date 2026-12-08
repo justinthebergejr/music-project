@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { knownRating, useRatingsVersion } from '../features/account/likes';
+import type { MenuEntry } from './ContextMenu';
 import { createPortal } from 'react-dom';
 import { highResolutionArtworkUrl, safeArtworkUrl } from '../core/library/artwork';
 import type { MusicItem } from '../core/music/types';
@@ -67,6 +69,12 @@ export function ArtistNames({ text, links, fallback = 'Unknown artist' }: {
   }
   if (cursor < full.length) parts.push(full.slice(cursor));
   return <>{parts}</>;
+}
+
+/** "Artist • 1.6B plays" (home cards) as just the artist, for the player. */
+export function artistOnly(text: string | null): string | null {
+  if (!text) return text;
+  return text.split(' \u2022 ').filter((part) => !/^[\d.,]+[KMB]?\s+(plays?|views?)$/iu.test(part.trim())).join(' \u2022 ') || text;
 }
 
 /** The pinned Liked Songs tile: an app-colored heart, not album art. */
@@ -167,12 +175,17 @@ export function subtitleFor(item: MusicItem): string {
 }
 
 /** Rows for songs (and for list mode of collections). */
-export function TrackList({ items, label, showAlbum = true, detail, numbered = true, liked, placeholder = false }: {
+export function TrackList({ items, label, showAlbum = true, detail, numbered = true, liked, placeholder = false, extraMenu, source }: {
   items: MusicItem[]; label: string; showAlbum?: boolean; detail?: 'plays'; numbered?: boolean; liked?: boolean;
+  /** The album, playlist or artist these rows belong to, recorded as Recently played. */
+  source?: MusicItem;
   /** While loading: just the column headers, above the skeleton rows. */
   placeholder?: boolean;
+  /** Menu entries that belong to this list, such as removing a row from the account's playlist. */
+  extraMenu?: (item: MusicItem, index: number) => MenuEntry[];
 }) {
   const music = useMusic();
+  useRatingsVersion();
   // Only show columns some row has data for: some playlists carry no album names and
   // plain channel uploads no durations or play counts. A placeholder shows the usual set.
   showAlbum = showAlbum && (placeholder || items.some((item) => item.album));
@@ -212,7 +225,7 @@ export function TrackList({ items, label, showAlbum = true, detail, numbered = t
         return (
           <div className="track-row" role="row" key={`${index}:${item.id}`} data-current={current || undefined}
             data-unavailable={!item.available || undefined}
-            onContextMenu={(event) => music.menu(event, item, items)}
+            onContextMenu={(event) => music.menu(event, item, items, extraMenu?.(item, index))}
             onDoubleClick={() => { if (!disabled) activate(item, index); }}>
             <span className="col-index" role="cell">
               {current ? <PlayingBars active={music.playing} /> : <span className="index-number">{numbered ? index + 1 : ''}</span>}
@@ -234,14 +247,15 @@ export function TrackList({ items, label, showAlbum = true, detail, numbered = t
                     onClick={() => music.open(albumItem(item.albumId!, item.album!, item.artist, item.artUrl))}>{item.album}</button>
                 : item.album ?? ''}
             </span>}
-            {showDetail && <span className="col-detail" role="cell">{item.detail ?? ''}</span>}
+            {showDetail && <span className="col-detail" role="cell">{(item.detail ?? '').replace(/\s*plays?$/iu, '')}</span>}
             {showTime && <span className="col-time" role="cell">
               {item.kind === 'song' && item.durationSec > 0 ? formatTime(item.durationSec) : ''}
             </span>}
             <span className="col-actions" role="cell">
-              {liked && <span className="liked-mark" title="Liked"><Icon name="heart-filled" /></span>}
+              {item.kind === 'song' && (liked || knownRating(item.id) === 'like')
+                && <span className="liked-mark" title="Liked"><Icon name="heart-filled" /></span>}
               <button type="button" className="row-more" aria-label={`More for ${item.title}`}
-                onClick={(event) => music.menu(event, item, items)}><Icon name="more" /></button>
+                onClick={(event) => music.menu(event, item, items, extraMenu?.(item, index))}><Icon name="more" /></button>
             </span>
           </div>
         );
@@ -250,7 +264,7 @@ export function TrackList({ items, label, showAlbum = true, detail, numbered = t
   );
 
   function activate(item: MusicItem, index: number) {
-    if (item.kind === 'song') music.playItems(items, index);
+    if (item.kind === 'song') music.playItems(items, index, false, source);
     else music.open(item);
   }
 }
@@ -383,7 +397,7 @@ export function SelectMenu<T extends string>({ value, options, onChange, label, 
             );
           })}
         </div>,
-        document.body,
+        trigger.current?.closest('.product-shell, .setup') ?? document.body,
       )}
     </div>
   );

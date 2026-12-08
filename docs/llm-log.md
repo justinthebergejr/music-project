@@ -514,3 +514,214 @@ with original-image fallback and unchanged host restrictions.
 **Verification:** frontend/Rust regression tests and a public provider image decoded at
 1200 × 1200. No measured visual acceptance, native rapid-switch listening or macOS
 result is implied by those checks.
+
+## 26. The first Phase 4 merge turned cover-art theming on for everyone
+
+**Context:** PR #11 (`phase/4-setup-settings`), merged into `main` before review.
+
+**What the code did:** `App.tsx` ran three separate effects that all wrote `--accent` on
+`document.documentElement`: the setup choice, a Material 3 extraction, and an always-on
+"comprehensive artwork theme". The last one ran whatever the listener picked, so the
+Malice Default and Custom choices were overwritten by the cover a moment later. It also
+set light/dark text colors from the accent's luminance, which turned body text near-black
+on bright covers. AGENTS.md says artwork must never replace the app colors automatically.
+The PR also added an unused 685-line `Settings.tsx` and eight summary documents at the root.
+
+**How it was found:** reading the diff against the phase 3 tag before building Phase 4.
+
+**Fix:** reverted the frontend to phase 3 and rebuilt Phase 4. One hook,
+`useAppPalette`, owns the accent: coral, the listener's color (`customPalette`, text color
+chosen by WCAG contrast), or the cover's palette only when **Cover Art Inspired** is chosen
+(white while nothing plays or while the new cover is being read). The palette reaches the
+UI only through `AppShell`'s CSS variables, as before.
+
+**Regression test:** `tokens.test.ts` (custom accents keep ≥ 4.5:1 text contrast and dark
+picks are lifted); `settings.test.ts` (the scheme defaults to `default`).
+
+## 27. Input checks threw instead of rejecting
+
+**Context:** `core/platform/accountActions.ts`.
+
+**What the code did:** `rateSong`, `editPlaylist` and `deletePlaylist` were arrow functions
+that validated IDs while building the `invoke` arguments, so a bad ID threw synchronously.
+Callers use `.then(…, onError)`, which never sees a synchronous throw: the heart would
+have stayed flipped with no "could not update" message.
+
+**How it was found:** `accountActions.test.ts › refuses bad IDs before calling Rust` failed
+on first run.
+
+**Fix:** every action is an `async` function, so validation failures are rejections.
+
+**Regression test:** the same test.
+
+## 28. Hover colors were hard-coded coral
+
+**Context:** `App.css`, accent buttons and the video progress shimmer.
+
+**What the code did:** `.button-accent:hover` and three other rules used `#ff7a64` /
+`#ff664d` literally. With a custom or cover-art accent, buttons flashed coral on hover.
+
+**How it was found:** grepping for literal accent colors after adding color schemes.
+
+**Fix:** hover uses `var(--accent)` with `filter: brightness(1.1)`; tints use
+`color-mix()` with `var(--accent)`; `--accent-row` is derived from the accent on the shell.
+
+**Regression test:** none automated (visual); checked in browser preview screenshots with
+coral, teal and white accents.
+
+## 29. Two requests for one song shared a cache file
+
+**Context:** `lib.rs::stream_track`, `video_stream`, `resolve_track` (all phases up to 4).
+
+**What the code did:** nothing stopped two lookups for the same video running at once (a
+quick skip back, a retry, the music-video audio swap). Each called `stream::start`, which
+truncates and re-sizes `<id>.m4a` — the file the first stream was still serving — and a
+failing stream deleted the file the other was using. Two full-download fallbacks raced on
+yt-dlp's `.part` file.
+
+**How it was found:** the owner's macOS run: `yt-dlp failed: ERROR: Unable to rename file:
+… Txn5-dKLFHg.m4a.part -> … .m4a`, plus stalls, black videos and drifting lyrics.
+
+**Fix:** `keylock.rs`: one job per `audio:<id>` / `video:<id>`. A second request waits, then
+reuses the cache file or live stream the first produced. The frontend also shares one
+in-flight request per track (`media.ts::pending`).
+
+**Regression test:** `keylock::tests::the_same_key_waits_and_other_keys_do_not`.
+
+## 30. The fallback resolver waited for the fast one to give up
+
+**Context:** `stream_track` / `video_stream`.
+
+**What the code did:** yt-dlp's lookup started in parallel, but its answer was only read
+after the fast resolver returned or hit its 6 s timeout. Where the fast path fails (WKWebView
+on macOS appears to be one), every song paid that wait.
+
+**Fix:** both answer into one channel; the first usable answer wins (video: the first HD
+one, or the best within 4 s of the first answer).
+
+**Regression test:** none automated (needs both resolvers); timings print as
+`[stream] <id> via fast|stream, playable after …ms`.
+
+## 31. Lyrics stepped on macOS
+
+**Context:** `PlayerController.currentTime`.
+
+**What the code did:** returned `audio.currentTime` directly. WebKit refreshes it only every
+~100 ms (WebKit bug 307515), so word fills, the lyric scroll and the music video advanced in
+steps.
+
+**Fix:** between refreshes the clock runs forward from the last reported value (at the
+playback rate, at most 250 ms ahead) and never steps back by less than 300 ms.
+
+**Regression test:** existing player tests; visual check on macOS still required.
+
+## 32. On macOS googlevideo refused every range request
+
+**Context:** `stream.rs` progressive download, owner's macOS run after round 2.
+
+**What the code did:** both resolvers' URLs were refused: the fast path's after the first
+1 MiB (`stream rejected after first chunk: stream HTTP 403`), yt-dlp's on the first request.
+Every song then waited for the full yt-dlp download before playing.
+
+**How it was found:** the owner's `dev` log, three lines per song, every song.
+
+**Fix:** `stream::start_piped`: when our own requests are refused, yt-dlp downloads the
+exact format it just looked up (`format_id`, known size) to stdout and the bytes fill the
+cache file as it plays, so playback starts after the first chunk. Size is checked; a short
+or failed pipe never stays as a cache hit. Refusals now log the URL's IP family, whether it
+carries a `pot` token, and the client (no secrets), to find why the direct path is refused.
+
+**Regression test:** `stream::tests::piped_download_plays_while_it_fills_and_checks_its_size`.
+
+## 33. The direct download used the wrong IP family
+
+**Context:** `stream.rs`, after #32's logging.
+
+**What the code did:** googlevideo URLs are signed for the address that requested them
+(`ip=`). On the owner's Mac both resolvers ran over IPv6 (`(ipv6, pot yes, client IOS)` and
+`(ipv6, pot no, client TVHTML5)`), but ureq connects to the first address the system resolver
+returns, which can be IPv4. The server saw a different address and answered 403, and the pipe
+fallback then took ~21 s because yt-dlp extracted the song a second time.
+
+**Fix:** the download agent resolves googlevideo hosts to the URL's own family
+(`SameFamily`, all addresses if none match). The audio lookup saves yt-dlp's info file
+(app-private, swept after an hour) and the pipe loads it with `--load-info-json`, so a
+fallback starts downloading at once. `--print` implies simulate, which skips writing that
+file, so the lookup adds `--no-simulate` with `--skip-download`.
+
+**Regression test:** `stream::tests::connects_over_the_family_the_url_is_signed_for`.
+
+## 34. Fast-path URLs were fetched with the wrong client's user agent
+
+**Context:** `src/resolver/resolver.ts` (hidden fast-path webview).
+
+**What the code did:** whichever InnerTube client produced the stream URL (IOS first in
+`CLIENTS`), the answer carried `navigator.userAgent`, the webview's own UA. googlevideo checks
+that a URL is fetched by the client it was issued to: the owner's macOS log showed
+`stream rejected after first chunk: stream HTTP 403 (ipv4, pot yes, client IOS)`.
+
+**Fix:** `userAgentFor(client)`: the client's own UA from youtubei.js `Constants.CLIENTS`
+for app/TV clients; the webview UA only for web clients.
+
+**Regression test:** none automated (needs live URLs); the 403 log line names the client.
+
+## 35. yt-dlp picked the TV client on macOS, whose URLs refuse direct downloads
+
+**Context:** `sidecar.rs::stream_lookup`, after #32–#34 did not stop the 403s.
+
+**What the code did:** left the player client to yt-dlp. With a JavaScript runtime installed
+(the owner's Mac), yt-dlp's default is the TV client: its lookups solve a JS challenge
+(slower) and its URLs answered our range requests with 403 (`client TVHTML5`). Without a
+runtime (the Linux container) yt-dlp picks visionOS, whose URLs work.
+
+**How it was found:** reproduced in the container: forced clients compared for lookup time
+and direct range downloads (visionOS: ~2 s lookup, 206 on both ranges; with Malice's own
+`stream_info` + `stream::start`, playable after 3.4 s).
+
+**Fix:** lookups ask for `player_client=visionos` first and fall back to yt-dlp's default.
+#33 (IP family) and #34 (client UA) are kept as correct but were not the cause.
+
+**Regression test:** `stream::tests::live_lookup_then_direct_stream` (ignored; needs yt-dlp
+at `MALICE_YTDLP` and network).
+
+## 36. The fast path stamped a web PO token onto app-client URLs
+
+**Context:** `src/resolver/resolver.ts`.
+
+**What the code did:** minted one BotGuard (web) PO token per video and set it on the player
+for every client, so iOS URLs carried `pot`. On macOS they answered 403 after the first MiB
+(`pot yes, client IOS`). In the container, iOS and visionOS URLs *without* `pot` streamed
+fully (youtubei.js in Node, curl ranges: 206/206).
+
+**Fix:** app clients get no web token; it is minted lazily, only when a web client is tried.
+visionOS is tried first (plain URLs, no JS challenge). Every song no longer pays for a mint.
+
+**Regression test:** none automated (needs BotGuard in a webview); the 403 log names client and `pot`.
+
+## 37. Grey covers got a vivid blue accent
+
+The Cover Art Inspired accent forced chroma to at least 52. Material's Score ranks by hue
+share and chroma, so on a mostly grey or brown cover the winner could be the faint cool
+cast in JPEG shadows; inflating it produced a saturated blue or purple. The source color now
+has to have chroma ≥ 18, cover ≥ 4% of the pixels and sit between tone 18 and 92, and its
+chroma is lifted by at most 1.6× (capped at 52) rather than forced. Tests cover a grey cover
+with blue-cast shadows and a blue speck (stays silver) and a muted brown cover (stays brown).
+
+## 38. Some songs showed twice their length and played on past the end
+
+Seen on macOS: an 5:56 song showed 11:53. HE-AAC (itag 139, `mp4a.40.5`) signals its SBR
+layer implicitly, and WebKit then reports double the duration. Both lookups now prefer
+AAC-LC (`mp4a.40.2`) and skip HE-AAC when anything else exists. Stream lookups also return
+the source's own length (`durationSec`); the player uses it when the track's metadata has
+none, so a wrong element duration can't stretch the scrubber or keep the end watchdog from
+advancing.
+
+## 39. Queue prefetch in video mode warms the music video, not the album track
+
+With video mode on, the next song plays from its music video (picture plus that
+recording's audio), so the 4 s prefetch now looks up the next song's video, starts its
+stream and warms the video's audio; a song without a video gets its own audio as before.
+Lookups and started streams are shared module caches in `useMusicVideo` (streams reused for
+10 min). When a warmed song starts, App goes straight to the video's audio instead of
+starting the album track and swapping after the first frame; if the video then fails the
+existing swap effect falls back to the track's own audio.

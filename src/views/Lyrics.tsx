@@ -1,11 +1,60 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { INTERLUDE_MS, wordProgress, type LyricLine, type LyricWord } from '../core/lyrics/types';
+import { reducedMotion } from './videoMorph';
 import type { LyricsState } from '../features/lyrics/useLyrics';
 
 /** After the listener scrolls by hand, leave the scroll alone this long. */
 const MANUAL_SCROLL_MS = 3000;
 /** The sung line sits this far down the view, like Apple Music. */
 const FOCUS = 0.3;
+/** Each line below the sung one starts its glide this much later: the cascade. */
+const STAGGER_MS = 42;
+const GLIDE_MS = 820;
+
+/**
+ * A soft spring (critically damped, a touch of overshoot) as a CSS `linear()` easing, which
+ * WebKit and Chromium both support now. Older engines get a close cubic-bezier.
+ */
+export const SPRING = (() => {
+  const supported = typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+    && CSS.supports('transition-timing-function', 'linear(0, 1)');
+  if (!supported) return 'cubic-bezier(0.19, 0.9, 0.22, 1)';
+  const stiffness = 9.5;
+  const points: string[] = [];
+  for (let i = 0; i <= 40; i += 1) {
+    const t = i / 40;
+    const x = 1 - Math.exp(-stiffness * t) * (1 + stiffness * t * 0.82) + Math.sin(t * Math.PI) * 0.012;
+    points.push(Math.min(1.02, x).toFixed(4));
+  }
+  points[points.length - 1] = '1';
+  return `linear(${points.join(', ')})`;
+})();
+
+/**
+ * Move `box` so `target` sits at `top`, Apple Music style: the scroll position jumps there
+ * at once, then every visible line glides from where it was, each one a little after the
+ * line above it. Animating `translate` leaves the lines' own scale and blur alone.
+ */
+function glideTo(box: HTMLElement, top: number, activeIndex: number) {
+  const delta = Math.max(0, top) - box.scrollTop;
+  if (Math.abs(delta) < 1) return;
+  if (reducedMotion() || typeof Element.prototype.animate !== 'function' || Math.abs(delta) > box.clientHeight * 1.5) {
+    box.scrollTop = Math.max(0, top);
+    return;
+  }
+  const view = { top: box.scrollTop - box.clientHeight * 0.5, bottom: box.scrollTop + box.clientHeight * 1.5 };
+  const lines = Array.from(box.querySelectorAll<HTMLElement>('[data-item]')).filter((line) =>
+    line.offsetTop + line.offsetHeight > view.top && line.offsetTop < view.bottom + Math.abs(delta));
+  box.scrollTop = Math.max(0, top);
+  const applied = box.scrollTop - (top - delta);
+  for (const line of lines) {
+    for (const running of line.getAnimations()) if (running.id === 'glide') running.cancel();
+    const order = Math.max(0, Number(line.dataset.item) - activeIndex + 1);
+    const glide = line.animate([{ translate: `0 ${applied}px` }, { translate: '0 0' }],
+      { duration: GLIDE_MS, delay: Math.min(order, 8) * STAGGER_MS, easing: SPRING, fill: 'backwards' });
+    glide.id = 'glide';
+  }
+}
 
 type Item =
   | { kind: 'line'; line: LyricLine; startMs: number; endMs: number }
@@ -50,6 +99,8 @@ export function LyricsView({ state, currentTime, onSeek, variant, emptyLabel = '
   const scroller = useRef<HTMLDivElement>(null);
   const manualAt = useRef(0);
   const [active, setActive] = useState(-1);
+  const activeRef = useRef(-1);
+  activeRef.current = active;
   const lyrics = state.status === 'ready' ? state.lyrics : null;
   const synced = lyrics !== null && lyrics.sync !== 'none' && lyrics.lines.length > 0;
   const items = useMemo(() => (lyrics && synced ? lyricItems(lyrics.lines) : []), [lyrics, synced]);
@@ -86,10 +137,26 @@ export function LyricsView({ state, currentTime, onSeek, variant, emptyLabel = '
     if (!box || active < 0 || Date.now() - manualAt.current < MANUAL_SCROLL_MS) return;
     const element = box.querySelector<HTMLElement>(`[data-item="${active}"]`);
     if (!element) return;
-    const top = element.offsetTop - box.clientHeight * FOCUS;
-    if (typeof box.scrollTo === 'function') box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-    else box.scrollTop = Math.max(0, top);
+    glideTo(box, element.offsetTop - box.clientHeight * FOCUS, active);
   }, [active]);
+
+  // When the box itself grows or shrinks (the panel opening or closing, a window resize),
+  // keep the sung line at the same place in it, continuously, instead of leaving it where
+  // the old size put it and gliding there on the next line.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || typeof ResizeObserver !== 'function') return;
+    let last = box.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (box.clientHeight === last) return;
+      last = box.clientHeight;
+      if (activeRef.current < 0 || Date.now() - manualAt.current < MANUAL_SCROLL_MS) return;
+      const element = box.querySelector<HTMLElement>(`[data-item="${activeRef.current}"]`);
+      if (element) box.scrollTop = Math.max(0, element.offsetTop - box.clientHeight * FOCUS);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [state.status]);
 
   if (state.status === 'loading' || state.status === 'idle') {
     return (
@@ -137,7 +204,7 @@ export function LyricsView({ state, currentTime, onSeek, variant, emptyLabel = '
           if (item.kind === 'gap') {
             return (
               <div key={`gap:${item.startMs}`} className="lyric-gap" data-item={index} data-state={state} style={style} aria-hidden="true">
-                <span data-s={item.startMs} data-e={item.endMs} />
+                <span className="lyric-dots" data-s={item.startMs} data-e={item.endMs}><i /><i /><i /></span>
               </div>
             );
           }

@@ -1,3 +1,5 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { useArtistLogo } from '../../features/music/useArtistLogo';
 import { useEffect, useRef, useState } from 'react';
 import type { MusicArtist, MusicItem } from '../../core/music/types';
 import { useArtist } from '../../features/music/useArtist';
@@ -8,6 +10,7 @@ import {
   type Layout,
 } from '../media';
 import { useMusic } from '../MusicContext';
+import { useFollow } from '../../features/account/follows';
 import { firstPlayable } from './LibraryPage';
 
 type Releases = 'albums' | 'singles';
@@ -17,6 +20,8 @@ export function ArtistPage({ id, title, onDiscography }: {
 }) {
   const music = useMusic();
   const { data: artist, busy, error, retry } = useArtist(id);
+  // Channels (no artist page on Fanart.tv) keep their text name.
+  const logo = useArtistLogo(artist && artist.kind !== 'channel' ? artist.id : null, artist?.name ?? null, isTauri());
   const [releases, setReleases] = useState<Releases>('albums');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [aboutClamped, setAboutClamped] = useState(false);
@@ -28,6 +33,16 @@ export function ArtistPage({ id, title, onDiscography }: {
     album: null, durationSec: 0, artUrl: artist.artUrl, available: true,
   } : null;
   const list = artist ? (releases === 'albums' ? artist.albums : artist.singles) : [];
+  const self: MusicItem | undefined = artist ? {
+    id: artist.id, kind: 'artist', title: artist.name, artist: artist.name, album: null, durationSec: 0,
+    artUrl: artist.artUrl, available: true,
+  } : undefined;
+  // Channels get Subscribe, artists Follow: the same YouTube subscription. The page says
+  // whether it is on; else the library's artist list does; else assume not yet.
+  const follow = useFollow(artist && music.connected ? artist.id : null,
+    artist && music.connected ? artist.subscribed ?? music.follows(artist.id) ?? false : null, music.notify, music.libraryChanged);
+  const followLabel = artist?.kind === 'channel'
+    ? (follow.following ? 'Subscribed' : 'Subscribe') : (follow.following ? 'Following' : 'Follow');
 
   useEffect(() => {
     const el = aboutRef.current;
@@ -49,15 +64,24 @@ export function ArtistPage({ id, title, onDiscography }: {
         {artist?.artUrl && <Artwork url={artist.artUrl} large className="artist-hero-art" />}
         <div className="artist-hero-text">
           {artist && <ArtistBadge artist={artist} />}
-          <h1>{artist?.name ?? title}</h1>
+          <h1 className={logo ? 'artist-logo-title' : undefined}>
+            {logo ? <img className="artist-logo" src={logo} alt={artist?.name ?? title} /> : artist?.name ?? title}
+          </h1>
           {artist?.subscribers && <p>{artist.subscribers} subscribers</p>}
         </div>
       </header>
       <Status busy={busy && !artist} skeleton="tracks" error={error} onRetry={retry} />
       {artist && <>
         <PrimaryActions disabled={!music.canPlay || songs.length === 0}
-          onPlay={() => music.playItems(songs, firstPlayable(songs))}
-          onShuffle={() => songsPlaylist ? music.playCollection(songsPlaylist, true) : music.playItems(songs, 0, true)} />
+          onPlay={() => music.playItems(songs, firstPlayable(songs), false, self)}
+          onShuffle={() => songsPlaylist ? music.playCollection(songsPlaylist, true, self) : music.playItems(songs, 0, true, self)}>
+          {follow.following !== null && (
+            <button type="button" className="button-tonal follow-button" aria-pressed={follow.following}
+              disabled={follow.busy} onClick={() => follow.toggle(artist.name)}>
+              <Icon name={follow.following ? 'check' : 'plus'} />{followLabel}
+            </button>
+          )}
+        </PrimaryActions>
 
         <div className="artist-columns">
           <section className="artist-popular" aria-labelledby="popular-title">
@@ -68,7 +92,7 @@ export function ArtistPage({ id, title, onDiscography }: {
                 : songs.length > 5 && <button type="button" className="text-button" onClick={() => setAllSongs((value) => !value)}>
                   {allSongs ? 'Show less' : 'Show all'}</button>}
             </div>
-            {songs.length ? <TrackList items={allSongs ? songs : songs.slice(0, 5)} label="Popular songs" showAlbum={false} detail="plays" />
+            {songs.length ? <TrackList items={allSongs ? songs : songs.slice(0, 5)} label="Popular songs" showAlbum={false} detail="plays" source={self} />
               : <p className="view-status">No songs</p>}
           </section>
           {(artist.description || artist.subscribers) && (

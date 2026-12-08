@@ -18,8 +18,10 @@ const RETRY_MS = 400;
  * touches the audio graph: the player's audio stays the single source of playback.
  * Small drift is corrected by easing the playback rate; only large gaps seek.
  */
-export function MusicVideo({ url, playing, currentTime, onReady, onFailed }: {
+export function MusicVideo({ url, playing, currentTime, rate = 1, onReady, onFailed }: {
   url: string; playing: boolean; currentTime: () => number;
+  /** The listener's playback speed; drift correction eases around it. */
+  rate?: number;
   /** First frame decoded: the picture is really there. */
   onReady?: (url: string) => void;
   /** Error, or no picture for `STALL_MS`: the caller falls back to the cover. */
@@ -51,7 +53,11 @@ export function MusicVideo({ url, playing, currentTime, onReady, onFailed }: {
     if (element.readyState >= 2) ready();
     // The picture's own shape, so an expanded view can size and round the picture itself.
     const shape = () => {
-      if (element.videoWidth && element.videoHeight) element.style.setProperty('--ar', String(element.videoWidth / element.videoHeight));
+      if (!element.videoWidth || !element.videoHeight) return;
+      const ratio = String(element.videoWidth / element.videoHeight);
+      element.style.setProperty('--ar', ratio);
+      // Siblings (the theater's controls) size themselves to the picture too.
+      element.parentElement?.style.setProperty('--video-ar', ratio);
     };
     shape();
     element.addEventListener('loadedmetadata', shape);
@@ -78,19 +84,19 @@ export function MusicVideo({ url, playing, currentTime, onReady, onFailed }: {
       if (!Number.isFinite(target) || element.readyState < 1 || element.seeking) return;
       const drift = target - element.currentTime; // positive: video is behind
       if (Math.abs(drift) > SEEK_DRIFT || !playing) {
-        if (Math.abs(drift) > IN_SYNC) element.currentTime = Math.max(0, target + (playing ? SEEK_LEAD : 0));
-        element.playbackRate = 1;
+        if (Math.abs(drift) > IN_SYNC) element.currentTime = Math.max(0, target + (playing ? SEEK_LEAD * rate : 0));
+        element.playbackRate = rate;
       } else if (Math.abs(drift) > IN_SYNC) {
-        element.playbackRate = 1 + Math.max(-MAX_RATE_CHANGE, Math.min(MAX_RATE_CHANGE, drift * 0.8));
+        element.playbackRate = rate * (1 + Math.max(-MAX_RATE_CHANGE, Math.min(MAX_RATE_CHANGE, drift * 0.8)));
       } else {
-        element.playbackRate = 1;
+        element.playbackRate = rate;
       }
     };
     sync();
     const timer = window.setInterval(sync, SYNC_MS);
     element.addEventListener('loadedmetadata', sync);
     return () => { window.clearInterval(timer); element.removeEventListener('loadedmetadata', sync); };
-  }, [url, playing, currentTime]);
+  }, [url, playing, currentTime, rate]);
 
   return <video ref={video} className="music-video" src={url} muted playsInline preload="auto" aria-label="Music video"
     data-ready={shown === url ? true : undefined} />;

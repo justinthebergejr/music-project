@@ -26,7 +26,7 @@ tauri-plugin-dialog = "2.8.4"
 tiny_http = "0.12.0"
 getrandom = "0.4.3"
 url = "2.5.9"
-ureq = "2"
+ureq = { version = "2", features = ["socks-proxy"] }
 sha2 = "0.11.1"
 sha1_smol = { version = "1.0", features = ["std"] }
 # Saved-session encryption key lives in the OS credential store.
@@ -35,6 +35,11 @@ aes-gcm = "0.10.3"
 # Query builders/parsers only; network IO stays in our bounded, credential-free adapter.
 ytmapi-rs = { version = "=0.3.4", default-features = false, features = ["rustls"] }
 roxmltree = "0.20"
+# Discord Rich Presence over the local Discord IPC socket.
+discord-rich-presence = "1"
+# Last.fm request signatures.
+md5 = "0.7"
+png = "0.18"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

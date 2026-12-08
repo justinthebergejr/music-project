@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { safeArtworkUrl } from '../library/artwork';
 import type { ArtistLink } from '../library/types';
-import type { CollectionKind, HomeShelf, LibraryKind, MusicArtist, MusicHome, MusicItem, MusicPage, SearchKind } from '../music/types';
+import type {
+  CollectionKind, HomeShelf, LibraryKind, MusicArtist, MusicHome, MusicItem, MusicPage, PlaylistHeader, SearchKind,
+} from '../music/types';
 
 export async function searchMusic(query: string, kind: SearchKind, continuation: string | null = null): Promise<MusicPage> {
   return musicInvoke('music_search', { query, kind, continuation });
@@ -117,6 +119,7 @@ function parseArtist(raw: unknown): MusicArtist {
     playlists: value.playlists === undefined ? [] : list(value.playlists, 'playlist'),
     kind: value.kind === 'channel' ? 'channel' : 'artist',
     verified: value.verified === 'artist' || value.verified === 'verified' ? value.verified : null,
+    subscribed: typeof value.subscribed === 'boolean' ? value.subscribed : null,
   };
 }
 
@@ -148,7 +151,22 @@ function parsePage(raw: unknown): MusicPage {
       available: item.available,
     };
   });
-  return { items, continuation: raw.continuation };
+  const value = raw as Record<string, unknown>;
+  const setVideoIds = Array.isArray(value.setVideoIds) && value.setVideoIds.length === items.length
+    && value.setVideoIds.every((id) => typeof id === 'string' && (id === '' || /^[\w-]{1,64}$/u.test(id)))
+    ? value.setVideoIds as string[] : null;
+  return { items, continuation: raw.continuation, header: parseHeader(value.header), setVideoIds };
+}
+
+function parseHeader(raw: unknown): PlaylistHeader | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  const text = (field: unknown, max: number) => typeof field === 'string' && field.length <= max ? field : null;
+  return {
+    title: text(value.title, 200), description: text(value.description, 5000),
+    privacy: value.privacy === 'PUBLIC' || value.privacy === 'UNLISTED' || value.privacy === 'PRIVATE' ? value.privacy : null,
+    owned: value.owned === true,
+  };
 }
 
 /** Artist links are optional decoration: malformed entries are dropped, not fatal. */
@@ -158,4 +176,11 @@ function parseLinks(raw: unknown): ArtistLink[] {
     && typeof (link as ArtistLink).name === 'string' && (link as ArtistLink).name.length <= 200
     && typeof (link as ArtistLink).id === 'string' && /^UC[\w-]{1,62}$/u.test((link as ArtistLink).id))
     .map(({ name, id }) => ({ name, id }));
+}
+
+/** YouTube Music's radio after a song, for Autoplay when the queue runs out. */
+export async function musicRadio(videoId: string): Promise<MusicItem[]> {
+  if (!/^[\w-]{11}$/u.test(videoId)) return [];
+  const raw = await guarded(() => invoke('music_radio', { videoId }));
+  return parsePage({ items: raw, continuation: null }).items.filter((item) => item.kind === 'song' && item.available);
 }

@@ -33,10 +33,14 @@ interface PreparedSource {
  * Plain TypeScript on purpose: React subscribes to the snapshot with
  * `useSyncExternalStore` and never creates or touches an audio element.
  */
+export const MIN_RATE = 0.5;
+export const MAX_RATE = 2;
+
 export class PlayerController {
   private readonly engine: PlayerControllerOptions['engine'];
   private readonly resolveSource: PlayerControllerOptions['resolveSource'];
-  private readonly element: HTMLAudioElement;
+  /** The element playing now; swaps with `spare` when one song crossfades into the next. */
+  private element: HTMLAudioElement;
   private readonly listeners = new Set<() => void>();
 
   private state: PlayerState = 'idle';
@@ -44,6 +48,10 @@ export class PlayerController {
   private queue: Track[] = [];
   private index = -1;
   private shuffleOn = false;
+  /** The queue's order before shuffle reordered it, to put back when shuffle turns off. */
+  private unshuffled: Track[] | null = null;
+  /** When Previous last restarted a song, so a second press goes back a song. */
+  private restartedAt = 0;
   private repeatMode: RepeatMode = 'off';
   private position = 0;
   private duration = 0;
@@ -56,10 +64,22 @@ export class PlayerController {
   private preparation: AbortController | null = null;
   private lastLoggedElementDuration = 0;
   private sourceReady = false;
+  private rate = 1;
+  // ---- Crossfade / gapless: the next song preloaded on a second element --------------
+  private spare: HTMLAudioElement | null = null;
+  private spareObjectUrl: string | null = null;
+  private spareFor: { index: number; track: Track; ready: boolean } | null = null;
+  private spareToken = 0;
+  /** The previous song, still fading out after a crossfade. */
+  private fading: { element: HTMLAudioElement; objectUrl: string | null; timer: number } | null = null;
+  private crossfadeSec = 0;
+  private gapless = false;
+  private readonly durationHint: (track: Track) => number;
 
   constructor(options: PlayerControllerOptions) {
     this.engine = options.engine;
     this.resolveSource = options.resolveSource;
+    this.durationHint = options.durationHint ?? (() => 0);
     this.element = new Audio();
     this.element.crossOrigin = 'anonymous';
     this.element.preload = 'auto';
@@ -85,21 +105,70 @@ export class PlayerController {
    * The audio element's exact position, for followers such as the muted music-video
    * layer. Snapshots update only on `timeupdate`, too coarse to keep video in sync.
    */
-  currentTime = (): number => (this.sourceReady && Number.isFinite(this.element.currentTime) ? this.element.currentTime : this.position);
-
-  /**
-   * Set playback speed (0.75x, 1.0x, 1.5x, 2.0x, etc)
-   * Uses native HTML5 audio.playbackRate API
-   */
-  setPlaybackRate = (rate: number): void => {
-    if (!this.disposed) {
-      this.element.playbackRate = rate;
+  currentTime = (): number => {
+    if (!this.sourceReady || !Number.isFinite(this.element.currentTime)) return this.position;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Mid-seek, WebKit can still report the old position (or a keyframe before the target)
+    // until 'seeked': show where the listener asked to go, not a jump backwards.
+    if (this.seekTarget !== null) {
+      this.clock = { media: this.seekTarget, at: now, shown: this.seekTarget };
+      return this.seekTarget;
     }
+    const media = this.element.currentTime;
+    const clock = this.clock;
+    if (this.element.paused || this.element.seeking || this.state !== 'playing') {
+      this.clock = { media, at: now, shown: media };
+      return media;
+    }
+    // WebKit only refreshes `currentTime` every ~100 ms, so lyrics and the video stepped
+    // instead of gliding. Between refreshes, run the clock forward from the last value;
+    // when the element reports a new one, re-anchor there.
+    if (media !== clock.media) this.clock = { media, at: now, shown: clock.shown };
+    const anchor = this.clock;
+    const elapsed = Math.min(0.25, ((now - anchor.at) / 1000) * this.rate);
+    let value = anchor.media + elapsed;
+    // Never step backwards by a hair (a late refresh); a real jump (seek, stall) goes through.
+    if (value < anchor.shown && anchor.shown - value < 0.3) value = anchor.shown;
+    this.clock.shown = value;
+    return value;
   };
+
+  private clock = { media: 0, at: 0, shown: 0 };
+  /** Where a seek is heading, until the element reports it done. */
+  private seekTarget: number | null = null;
+  private endTimer: number | null = null;
+  /** End-of-song watchdog: the last position and when it last moved. */
+  private lastMove = { position: -1, at: 0 };
+
+  /** Playback speed for every track (0.5–2×), pitch kept. A new source keeps it too. */
+  setPlaybackRate = (rate: number): void => {
+    if (!Number.isFinite(rate)) return;
+    this.rate = Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round(rate * 100) / 100));
+    this.applyRate();
+  };
+
+  playbackRate = (): number => this.rate;
+
+  private applyRate(target: HTMLAudioElement = this.element): void {
+    const element = target as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
+    element.preservesPitch = true;
+    element.webkitPreservesPitch = true;
+    element.defaultPlaybackRate = this.rate;
+    element.playbackRate = this.rate;
+  }
 
   /** Start a particular occurrence; repeated tracks keep their place in collections. */
   async playQueue(queue: Track[], index = 0): Promise<void> {
     if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
+    if (this.shuffleOn && queue.length > 1) {
+      // Shuffle fixes one order up front: the chosen song first, the rest shuffled once.
+      // Next and Previous then walk that order, so going back finds the same songs.
+      this.unshuffled = queue.slice();
+      const order = [queue[index], ...shuffled([...queue.slice(0, index), ...queue.slice(index + 1)])];
+      await this.playTrack(order[0], order, 0);
+      return;
+    }
+    this.unshuffled = null;
     await this.playTrack(queue[index], queue, index);
   }
 
@@ -112,6 +181,11 @@ export class PlayerController {
     const queue = this.queue.slice();
     const index = this.index >= 0 && this.index < queue.length ? this.index : 0;
     queue[index] = track;
+    // Shuffled: the original order keeps this song in its place under its new source.
+    if (this.unshuffled) {
+      const original = this.unshuffled.indexOf(this.queue[index]);
+      if (original >= 0) this.unshuffled = this.unshuffled.map((entry, at) => (at === original ? track : entry));
+    }
     const resume = this.state === 'playing' || this.state === 'loading';
     await this.playTrack(track, queue, index, Math.max(0, atSec));
     if (!resume && this.state === 'playing') this.pause();
@@ -123,6 +197,10 @@ export class PlayerController {
     const token = ++this.token;
     this.sourceReady = false;
     this.abortPreparation();
+    // A song chosen directly: nothing preloaded or fading out applies any more.
+    this.dropSpare();
+    this.endFade();
+    this.lane(this.element, 1);
     const preparation = new AbortController();
     this.preparation = preparation;
 
@@ -229,6 +307,7 @@ export class PlayerController {
       this.abortPreparation();
     }
     this.element.pause();
+    this.endFade();
     if (this.state === 'playing' || loading) {
       this.state = 'paused';
       this.position = loading ? 0 : this.element.currentTime;
@@ -251,9 +330,18 @@ export class PlayerController {
     this.emit();
   }
 
+  /** Drop everything after the current track; what has played and the current song stay. */
+  clearUpcoming(): void {
+    if (this.disposed || this.index + 1 >= this.queue.length) return;
+    this.queue = this.queue.slice(0, this.index + 1);
+    this.emit();
+  }
+
   async next(): Promise<void> {
     if (this.disposed || this.queue.length === 0) return;
     const nextIndex = this.pickNextIndex();
+    // Already loaded on the spare element: switch at once (a short fade avoids a click).
+    if (nextIndex !== null && this.spareFor?.index === nextIndex && this.adoptSpare(0.15)) return;
     if (nextIndex === null) {
       this.pause();
       this.state = 'ended';
@@ -263,21 +351,27 @@ export class PlayerController {
     await this.playTrack(this.queue[nextIndex], this.queue, nextIndex);
   }
 
+  /**
+   * More than 2 s into a song, Previous restarts it; a second press (or one in the first
+   * 2 s) goes back a song. With nothing to go back to it restarts the song.
+   */
   async previous(): Promise<void> {
     if (this.disposed || this.queue.length === 0) return;
-
-    if (this.shuffleOn && this.queue.length > 1) {
-      await this.playQueue(this.queue, randomOtherIndex(this.index, this.queue.length));
+    const now = Date.now();
+    if (this.current && this.currentTime() > RESTART_WITHIN_SEC && now - this.restartedAt > RESTART_WITHIN_SEC * 1000) {
+      this.restartedAt = now;
+      this.seek(0);
       return;
     }
+    this.restartedAt = 0;
 
     const candidate = this.index - 1;
     if (candidate >= 0) {
-      await this.playQueue(this.queue, candidate);
+      await this.playTrack(this.queue[candidate], this.queue, candidate);
       return;
     }
     if (this.repeatMode === 'all' && this.queue.length > 1) {
-      await this.playQueue(this.queue, this.queue.length - 1);
+      await this.playTrack(this.queue[this.queue.length - 1], this.queue, this.queue.length - 1);
       return;
     }
 
@@ -290,9 +384,12 @@ export class PlayerController {
     const elementDuration = Number.isFinite(this.element.duration) ? this.element.duration : 0;
     const maximum = this.duration > 0 ? this.duration : elementDuration;
     const target = maximum > 0 ? Math.min(Math.max(0, sec), maximum) : Math.max(0, sec);
-    // Position is intentionally not emitted here: the element's `seeked`/`timeupdate`
-    // event is the evidence that the seek actually happened.
+    this.seekTarget = target;
+    this.clock = { media: target, at: typeof performance !== 'undefined' ? performance.now() : Date.now(), shown: target };
+    // The scrubber and lyrics move at once; 'seeked' confirms (or corrects) the position.
+    this.position = target;
     this.element.currentTime = target;
+    this.emit();
   }
 
   setVolume(value: number): void {
@@ -300,9 +397,31 @@ export class PlayerController {
     this.engine.setVolume(clamped);
   }
 
+  /**
+   * Turning shuffle on shuffles what is up next once (played songs and the current one
+   * stay put). Turning it off puts the queue back in its original order around the current
+   * song; songs added while shuffled go at the end.
+   */
   setShuffle(on: boolean): void {
     if (this.shuffleOn === on) return;
     this.shuffleOn = on;
+    if (on) {
+      this.unshuffled = this.queue.slice();
+      if (this.index >= 0) this.queue = [...this.queue.slice(0, this.index + 1), ...shuffled(this.queue.slice(this.index + 1))];
+    } else if (this.unshuffled) {
+      const original = this.unshuffled;
+      const rank = (track: Track) => {
+        const same = original.indexOf(track);
+        if (same >= 0) return same;
+        const byId = original.findIndex((candidate) => candidate.id === track.id);
+        return byId >= 0 ? byId : Number.MAX_SAFE_INTEGER;
+      };
+      const current = this.current;
+      this.queue = this.queue.map((track, position) => ({ track, position, rank: rank(track) }))
+        .sort((a, b) => a.rank - b.rank || a.position - b.position).map(({ track }) => track);
+      if (current) this.index = Math.max(0, this.queue.indexOf(current));
+      this.unshuffled = null;
+    }
     this.emit();
   }
 
@@ -317,6 +436,8 @@ export class PlayerController {
     this.disposed = true;
     this.token += 1;
     this.abortPreparation();
+    this.dropSpare();
+    this.endFade();
     this.unbindElement();
 
     try {
@@ -344,6 +465,8 @@ export class PlayerController {
   }
 
   private bindElement(): void {
+    // A stalled element sends no 'timeupdate', so the end watchdog also ticks on its own.
+    if (typeof window !== 'undefined') this.endTimer = window.setInterval(() => { if (!this.disposed) this.watchEnd(); }, 1000);
     this.element.addEventListener('play', this.onPlay);
     this.element.addEventListener('pause', this.onPause);
     this.element.addEventListener('timeupdate', this.onTimeUpdate);
@@ -355,6 +478,7 @@ export class PlayerController {
   }
 
   private unbindElement(): void {
+    if (this.endTimer !== null) { window.clearInterval(this.endTimer); this.endTimer = null; }
     this.element.removeEventListener('play', this.onPlay);
     this.element.removeEventListener('pause', this.onPause);
     this.element.removeEventListener('timeupdate', this.onTimeUpdate);
@@ -386,16 +510,42 @@ export class PlayerController {
 
   private readonly onTimeUpdate = (): void => {
     if (this.disposed || !this.sourceReady) return;
+    if (this.seekTarget !== null && !this.element.seeking) this.seekTarget = null;
+    if (this.seekTarget !== null) return;
     this.position = this.element.currentTime;
     if (this.duration === 0) this.refreshDuration();
     this.emit();
+    this.watchEnd();
+    this.maybeTransition();
   };
 
   private readonly onSeeked = (): void => {
     if (this.disposed) return;
+    this.seekTarget = null;
     this.position = this.element.currentTime;
+    this.clock = { media: this.position, at: typeof performance !== 'undefined' ? performance.now() : Date.now(), shown: this.position };
     this.emit();
   };
+
+  /**
+   * 'ended' does not always fire: WebKit has kept "playing" past the end of a progressive
+   * stream, so the queue never advanced. A song with a known length that runs 2 s past it,
+   * or sits stalled within 2 s of its end for 3 s, is finished. Songs without metadata
+   * (the music-video audio swap) rely on 'ended' alone.
+   */
+  private watchEnd(): void {
+    const known = this.knownDuration();
+    if (this.state !== 'playing' || known <= 0) return;
+    const position = this.element.currentTime;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (position !== this.lastMove.position) this.lastMove = { position, at: now };
+    const past = position >= known + 2;
+    const stalledAtEnd = position >= known - 2 && now - this.lastMove.at > 3000;
+    if (past || stalledAtEnd) {
+      console.info(`[player] ended by watchdog at ${position.toFixed(1)}s of ${known}s`);
+      this.onEnded();
+    }
+  }
 
   private readonly onLoadedMetadata = (): void => {
     if (this.disposed) return;
@@ -420,6 +570,8 @@ export class PlayerController {
       void this.replayCurrent();
       return;
     }
+    // Gapless: the next song is already loaded and starts in the same instant.
+    if (this.adoptSpare(0)) return;
     if (this.repeatMode === 'all' || this.index < this.queue.length - 1) {
       void this.next();
     }
@@ -481,8 +633,12 @@ export class PlayerController {
 
   private attachSource(src: string, objectUrl: string | null): void {
     const previousObjectUrl = this.objectUrl;
+    this.seekTarget = null;
+    this.lastMove = { position: -1, at: 0 };
     this.element.src = src;
     this.element.load();
+    // load() resets the rate to the default; keep the listener's speed.
+    this.applyRate();
     this.objectUrl = objectUrl;
 
     // Revoke only after the new source is attached. Revoking first can abort the load
@@ -503,17 +659,157 @@ export class PlayerController {
     this.index = index;
   }
 
+  /** Crossfade length in seconds (0: off) and gapless starts. */
+  setTransitions(crossfadeSec: number, gapless: boolean): void {
+    this.crossfadeSec = Number.isFinite(crossfadeSec) ? Math.max(0, Math.min(12, crossfadeSec)) : 0;
+    this.gapless = gapless;
+    if (this.crossfadeSec === 0 && !gapless) this.dropSpare();
+  }
+
+  private lane(element: HTMLAudioElement, value: number, seconds = 0): void {
+    (this.engine as { setLane?: (el: HTMLMediaElement, v: number, s?: number) => void }).setLane?.(element, value, seconds);
+  }
+
+  /** Near the end of a song, preload the next one; inside the crossfade window, start it. */
+  private maybeTransition(): void {
+    if (this.repeatMode === 'one' || this.state !== 'playing' || (!this.gapless && this.crossfadeSec <= 0)) return;
+    const next = this.pickNextIndex();
+    if (next === null || next === this.index) return;
+    const raw = this.element.duration;
+    const total = this.duration > 0 ? this.duration : Number.isFinite(raw) ? raw : 0;
+    if (total <= 0) return;
+    const remaining = total - this.element.currentTime;
+    const track = this.queue[next];
+    if ((!this.spareFor || this.spareFor.track !== track) && remaining <= this.crossfadeSec + 15) void this.prepareSpare(next);
+    if (this.crossfadeSec > 0 && remaining <= this.crossfadeSec && total > this.crossfadeSec * 2) this.adoptSpare(this.crossfadeSec);
+  }
+
+  private async prepareSpare(index: number): Promise<void> {
+    const track = this.queue[index];
+    if (!track) return;
+    const token = ++this.spareToken;
+    this.spareFor = { index, track, ready: false };
+    try {
+      const url = await this.resolveSource(track);
+      if (token !== this.spareToken) return;
+      const prepared = await this.prepareSource(url, new AbortController().signal);
+      if (token !== this.spareToken) { if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl); return; }
+      if (this.fading) this.endFade();
+      if (!this.spare) {
+        this.spare = new Audio();
+        this.spare.crossOrigin = 'anonymous';
+        this.spare.preload = 'auto';
+        this.engine.attach(this.spare);
+      }
+      const element = this.spare;
+      this.lane(element, 0);
+      if (this.spareObjectUrl) URL.revokeObjectURL(this.spareObjectUrl);
+      this.spareObjectUrl = prepared.objectUrl;
+      element.src = prepared.src;
+      element.load();
+      this.applyRate(element);
+      await new Promise<void>((resolve) => {
+        if (element.readyState >= 3) { resolve(); return; }
+        const done = () => { element.removeEventListener('canplay', done); window.clearTimeout(timer); resolve(); };
+        const timer = window.setTimeout(done, 20000);
+        element.addEventListener('canplay', done);
+      });
+      if (token !== this.spareToken || this.spareFor?.track !== track) return;
+      this.spareFor.ready = element.readyState >= 2;
+    } catch {
+      if (token === this.spareToken) this.spareFor = null;
+    }
+  }
+
+  /** Make the preloaded next song the current one, fading the old one out over `fadeSec`. */
+  private adoptSpare(fadeSec: number): boolean {
+    const spare = this.spare;
+    const target = this.spareFor;
+    if (this.disposed || !spare || !target?.ready || this.queue[target.index] !== target.track) return false;
+    const old = this.element;
+    const oldObjectUrl = this.objectUrl;
+    this.unbindElement();
+    this.token += 1;
+    this.abortPreparation();
+    this.element = spare;
+    this.spare = null;
+    this.spareFor = null;
+    this.spareToken += 1;
+    this.objectUrl = this.spareObjectUrl;
+    this.spareObjectUrl = null;
+    this.current = target.track;
+    this.index = target.index;
+    this.sourceReady = true;
+    this.state = 'playing';
+    this.error = null;
+    this.position = 0;
+    this.seekTarget = null;
+    this.lastMove = { position: -1, at: 0 };
+    this.clock = { media: 0, at: typeof performance !== 'undefined' ? performance.now() : Date.now(), shown: 0 };
+    this.lastLoggedElementDuration = 0;
+    this.duration = target.track.durationSec > 0 ? target.track.durationSec : 0;
+    this.refreshDuration();
+    this.bindElement();
+    this.applyRate();
+    this.lane(spare, fadeSec > 0 ? 0 : 1);
+    void spare.play().catch((error: unknown) => { if (this.element === spare) this.fail('unknown', describe(error)); });
+    if (fadeSec > 0) {
+      this.lane(spare, 1, fadeSec);
+      this.lane(old, 0, fadeSec);
+    } else {
+      this.lane(old, 0);
+      old.pause();
+    }
+    const timer = typeof window !== 'undefined' ? window.setTimeout(() => this.endFade(), fadeSec * 1000 + 150) : 0;
+    this.fading = { element: old, objectUrl: oldObjectUrl, timer };
+    console.info(`[player] ${fadeSec > 0 ? `crossfaded (${fadeSec}s)` : 'gapless'} into ${target.track.id}`);
+    this.emit();
+    return true;
+  }
+
+  /** Stop the song fading out; its element becomes the spare for the next preload. */
+  private endFade(): void {
+    const fading = this.fading;
+    if (!fading) return;
+    this.fading = null;
+    window.clearTimeout(fading.timer);
+    try { fading.element.pause(); } catch { /* best effort */ }
+    fading.element.removeAttribute('src');
+    fading.element.load();
+    if (fading.objectUrl) URL.revokeObjectURL(fading.objectUrl);
+    this.lane(fading.element, 0);
+    if (!this.spare) this.spare = fading.element;
+  }
+
+  /** Forget the preloaded next song. */
+  private dropSpare(): void {
+    this.spareToken += 1;
+    this.spareFor = null;
+    const spare = this.spare;
+    if (!spare) return;
+    try { spare.pause(); } catch { /* best effort */ }
+    if (spare.getAttribute('src')) { spare.removeAttribute('src'); spare.load(); }
+    if (this.spareObjectUrl) { URL.revokeObjectURL(this.spareObjectUrl); this.spareObjectUrl = null; }
+  }
+
   private pickNextIndex(): number | null {
     if (this.queue.length === 1) return this.repeatMode === 'all' ? 0 : null;
-    if (this.shuffleOn) return randomOtherIndex(this.index, this.queue.length);
-
     const candidate = this.index + 1;
     if (candidate < this.queue.length) return candidate;
     return this.repeatMode === 'all' ? 0 : null;
   }
 
+  /** The track's metadata length, else the length its stream lookup reported. */
+  private knownDuration(): number {
+    const track = this.current;
+    if (!track) return 0;
+    if (track.durationSec > 0) return track.durationSec;
+    const hint = this.durationHint(track);
+    return Number.isFinite(hint) && hint > 0 ? hint : 0;
+  }
+
   private refreshDuration(): void {
-    const metadata = this.current?.durationSec ?? 0;
+    const metadata = this.knownDuration();
     const raw = this.element.duration;
     const elementDuration = Number.isFinite(raw) && raw > 0 ? raw : 0;
 
@@ -578,10 +874,17 @@ export class PlayerController {
   }
 }
 
-function randomOtherIndex(current: number, length: number): number {
-  if (current < 0) return Math.floor(Math.random() * length);
-  const offset = Math.floor(Math.random() * (length - 1));
-  return offset >= current ? offset + 1 : offset;
+/** Previous restarts the song after this many seconds into it. */
+const RESTART_WITHIN_SEC = 2;
+
+/** Fisher–Yates on a copy. */
+function shuffled<T>(items: T[]): T[] {
+  const copy = items.slice();
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 function isAbortError(error: unknown): boolean {

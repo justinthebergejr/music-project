@@ -26,13 +26,16 @@ interface ResolvedTrackResponse {
 interface StreamTrackResponse {
   url: string;
   path: string;
-  via: 'cache' | 'fast' | 'stream' | 'download';
+  via: 'cache' | 'fast' | 'stream' | 'pipe' | 'download';
   resolveMs: number;
+  durationSec?: number | null;
 }
 
 interface ResolvedSource {
   url: string;
   path: string | null;
+  /** Still downloading as it plays: Rust may stop it if the listener skips past the song. */
+  growing?: boolean;
 }
 
 /** A resolve already performed for metadata (title/duration) is reused by playTrack. */
@@ -86,18 +89,52 @@ export async function importLocalTrack(path: string): Promise<Track> {
   return track;
 }
 
-/** PlayerController's resolver. Reuses a recent resolution when one exists. */
-export async function resolveTrackSource(track: Track): Promise<string> {
-  const cached = resolvedSources.get(track.id);
-  if (cached) return cached.url;
+/** Requests on their way, so a prefetch doesn't ask again for a song being played. */
+const pending = new Map<string, Promise<string>>();
 
+/** PlayerController's resolver. Reuses a recent resolution when one exists. */
+/** Lengths reported by stream lookups, for tracks that came without one. */
+const durations = new Map<string, number>();
+
+export function sourceDuration(trackId: string): number {
+  return durations.get(trackId) ?? 0;
+}
+
+export async function resolveTrackSource(track: Track): Promise<string> {
+  // A finished file is reused as is. A download in progress is asked for again: Rust hands
+  // back the same stream at once if it is still going, or starts it again if a skip
+  // stopped it. Asking again (rather than joining a request already on its way) also tells
+  // Rust this song is the one wanted now, so a quick skip away and back doesn't leave the
+  // first request thinking it was skipped.
+  const cached = resolvedSources.get(track.id);
+  if (cached && !cached.growing) return cached.url;
+  const request = resolveFresh(track).finally(() => { if (pending.get(track.id) === request) pending.delete(track.id); });
+  pending.set(track.id, request);
+  return request;
+}
+
+/**
+ * Start fetching a song that is likely next, so pressing Next (or the end of the current
+ * song) plays at once. Errors are ignored here; playing it later simply asks again.
+ */
+export function prefetchTrackSource(track: Track | null | undefined): void {
+  if (!track || track.source !== 'youtube' || resolvedSources.has(track.id) || pending.has(track.id)) return;
+  // Not registered in `pending`: playing the song later must be free to use the full
+  // download fallback, which a prefetch never does.
+  resolveFresh(track, true).catch(() => undefined);
+}
+
+async function resolveFresh(track: Track, prefetch = false): Promise<string> {
   if (track.source === 'youtube') {
     const videoId = videoIdFromTrackId(track.id);
     // Cache hit, else progressive stream (plays after the first chunk), else Rust falls
     // back to the full yt-dlp download by itself.
-    const result = await invoke<StreamTrackResponse>('stream_track', { videoId });
+    const result = await invoke<StreamTrackResponse>('stream_track', { videoId, prefetch });
     console.info(`[player] ${result.via} ready in ${result.resolveMs}ms`);
-    resolvedSources.set(track.id, { url: result.url, path: result.path ?? null });
+    resolvedSources.set(track.id, {
+      url: result.url, path: result.path ?? null, growing: result.via !== 'cache' && result.via !== 'download',
+    });
+    if (result.durationSec && result.durationSec > 0) durations.set(track.id, result.durationSec);
     return result.url;
   }
 

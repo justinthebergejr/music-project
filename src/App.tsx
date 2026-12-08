@@ -1,31 +1,32 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
-import { setFullscreenWindow } from './core/platform/window';
+import { setFullscreenWindow, setUiScale } from './core/platform/window';
+import { getVersion } from '@tauri-apps/api/app';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
-import './ComprehensiveArtworkTheme.css';
-import './DynamicContrast.css';
-import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
+import { getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
-import { importLocalTrack, keepPathsForTrack, resolveYouTubeTrack } from './core/platform/media';
-import { DEFAULT_CACHE_CAP_BYTES, cacheEvict } from './core/platform/cache';
+import { importLocalTrack, keepPathsForTrack, prefetchTrackSource, resolveYouTubeTrack } from './core/platform/media';
+import { cacheEvict } from './core/platform/cache';
 import { browseMusic } from './core/platform/music';
 import { copyText, musicUrl, openExternal } from './core/platform/links';
 import type { ToolchainStatus } from './core/platform/toolchain';
 import { isTauri } from './core/platform/runtime';
 import { musicTrack, type MusicItem } from './core/music/types';
 import type { Track } from './core/library/types';
-import { CORAL_PALETTE } from './core/theme/tokens';
-
+import { addToPlaylist, createPlaylist } from './core/platform/accountActions';
 import { usePlayer } from './features/player/usePlayer';
-import { useMusicVideo } from './features/player/useMusicVideo';
+import { prefetchMusicVideo, useMusicVideo, warmVideoFor } from './features/player/useMusicVideo';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
 import { useToolchainStatus } from './features/smoke/useToolchainStatus';
 import { INITIAL_CHECKS, type Check, type CheckState } from './features/smoke/checks';
 import { useYouTubeAccount } from './features/account/useYouTubeAccount';
 import { LIKED_SONGS, useAccountLibrary } from './features/library/useAccountLibrary';
 import { useNavigation, type SearchFilter } from './features/navigation/useNavigation';
+import { prefetchArtist } from './features/music/useArtist';
+import { recordPlay } from './features/music/recent';
 import { useHome } from './features/music/useHome';
 import { AppShell } from './views/AppShell';
+import { MiniPlayer } from './views/MiniPlayer';
 import { NowPlaying, type PlayerSheet, type VideoView } from './views/NowPlaying';
 import { TitleBar } from './views/TitleBar';
 import { SideNav } from './views/SideNav';
@@ -41,33 +42,20 @@ import { SearchPage } from './views/pages/SearchPage';
 import { ArtistPage, DiscographyPage } from './views/pages/ArtistPage';
 import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
-import { Setup, type SetupState } from './views/Setup';
-import { usePlaybackSpeed } from './features/playbackSpeed/usePlaybackSpeed';
-import { extractArtworkPalette } from './core/theme/artwork';
-import { useComprehensiveArtworkTheme } from './features/theme/useComprehensiveArtworkTheme';
+import { Setup } from './views/Setup';
+import { AddToPlaylist, PlaylistForm } from './views/PlaylistDialogs';
+import type { MenuEntry } from './views/ContextMenu';
+import { useSettings } from './features/settings/useSettings';
+import { getSettings, updateSettings } from './core/settings/settings';
+import { useIntegrations } from './features/integrations/useIntegrations';
+import { musicRadio } from './core/platform/music';
+import { useAppPalette } from './features/theme/useAppPalette';
+import { clearRatings, knownRating, seedLiked, useRating, useToggleLike } from './features/account/likes';
+import { useCompactLayout } from './features/navigation/useCompactLayout';
 import musicNotices from '../docs/third-party-notices.md?raw';
 
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//iu;
 
-// Calculate relative luminance of a color (0-1, per WCAG)
-function calculateLuminance(hex: string): number {
-  try {
-    const rgb = parseInt(hex.slice(1), 16);
-    const r = ((rgb >> 16) & 0xFF) / 255;
-    const g = ((rgb >> 8) & 0xFF) / 255;
-    const b = (rgb & 0xFF) / 255;
-
-    const [rs, gs, bs] = [r, g, b].map(c =>
-      c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
-    );
-
-    return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
-  } catch {
-    return 0.5; // Default to neutral
-  }
-}
-
-// Helper to adjust hex color brightness
 function stored(key: string, fallback: boolean): boolean {
   try { const value = localStorage.getItem(key); return value === null ? fallback : value === '1'; } catch { return fallback; }
 }
@@ -85,7 +73,6 @@ export default function App() {
   const [checks, setChecks] = useState<Check[]>(INITIAL_CHECKS);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [eq, setEq] = useState<number[]>(() => EQ_BANDS.map(() => 0));
   const [log, setLog] = useState<string[]>([]);
   const [env, setEnv] = useState('');
   const [volume, setVolume] = useState(1);
@@ -99,21 +86,16 @@ export default function App() {
   const [filter, setFilter] = useState<SearchFilter>('all');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [setupComplete, setSetupComplete] = useState(() => {
-    return localStorage.getItem('malice:setup-complete') === 'true';
-  });
-  
-  const { speed: playbackSpeed, changeSpeed } = usePlaybackSpeed(player);
 
+  const [settings, changeSettings] = useSettings();
+  const compact = useCompactLayout();
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const [dialog, setDialog] = useState<
+    | { kind: 'create'; songs: string[] }
+    | { kind: 'add'; item: MusicItem; songs: string[] }
+    | null>(null);
   const nav = useNavigation();
   const { route, go } = nav;
-  // Always extract theme from currently playing track artwork
-  const artworkTheme = useComprehensiveArtworkTheme(snapshot.track?.artUrl ?? null);
-  const palette = artworkTheme.hasArtwork ? artworkTheme : { 
-    accent: CORAL_PALETTE.accent,
-    onAccent: CORAL_PALETTE.onAccent,
-    accentSoft: CORAL_PALETTE.accentSoft,
-  };
   const native = isTauri();
   const account = useYouTubeAccount(native);
   const connected = account.phase === 'connected';
@@ -124,6 +106,60 @@ export default function App() {
   const [swap, setSwap] = useState<{ original: Track; videoTrackId: string } | null>(null);
   const song = swap && snapshot.track?.id === swap.videoTrackId ? swap.original : snapshot.track;
   const musicVideo = useMusicVideo(song, videoMode && native);
+  // Only the explicit Cover Art Inspired scheme follows the cover; the others stay fixed.
+  const palette = useAppPalette(settings.colorScheme, settings.customAccent, song?.artUrl ?? null);
+  const rating = useRating(song?.source === 'youtube' ? song.id : null, connected);
+  // The Info tab shows the lead artist; read it while the song plays so opening it is instant.
+  const leadArtist = song?.artists?.[0]?.id ?? null;
+  useEffect(() => {
+    if (!native || !leadArtist || !/^UC[\w-]{1,62}$/u.test(leadArtist)) return;
+    const timer = window.setTimeout(() => prefetchArtist(leadArtist), 1500);
+    return () => window.clearTimeout(timer);
+  }, [native, leadArtist]);
+  const { reload: reloadLibrary } = library;
+  const reloadLiked = useCallback(() => reloadLibrary('songs'), [reloadLibrary]);
+  const toggleLike = useToggleLike(setNotice, reloadLiked);
+
+  // Liked Songs seeds which songs show as liked; a sign-out forgets them all.
+  const likedItems = library.sections.songs.items;
+  useEffect(() => {
+    if (!connected) { clearRatings(); return; }
+    seedLiked(likedItems.filter((item) => item.kind === 'song').map((item) => item.id));
+  }, [connected, likedItems]);
+
+  useEffect(() => { player.setPlaybackRate(settings.playbackRate); }, [player, settings.playbackRate]);
+  useEffect(() => {
+    document.documentElement.dataset.motion = settings.motion;
+    return () => { delete document.documentElement.dataset.motion; };
+  }, [settings.motion]);
+  useEffect(() => { visualizerRef.current?.setAccent(palette.accent); }, [palette.accent]);
+  useEffect(() => { engine.setNormalize(settings.normalize); }, [engine, settings.normalize]);
+  useEffect(() => {
+    settings.eqGains.forEach((db, index) => engine.setBandGain(index, db));
+    engine.setEqEnabled(settings.eqOn);
+  }, [engine, settings.eqGains, settings.eqOn]);
+  useEffect(() => { player.setTransitions(settings.crossfadeSec, settings.gapless); }, [player, settings.crossfadeSec, settings.gapless]);
+  // Light / dark / system: one attribute on the root; the CSS swaps its tokens.
+  const [systemLight, setSystemLight] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia('(prefers-color-scheme: light)');
+    const change = () => setSystemLight(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const lightTheme = settings.theme === 'light' || (settings.theme === 'system' && systemLight);
+  useEffect(() => {
+    document.documentElement.dataset.theme = lightTheme ? 'light' : 'dark';
+  }, [lightTheme]);
+  useEffect(() => { void setUiScale(settings.uiScale).catch(() => undefined); }, [settings.uiScale]);
+  useEffect(() => {
+    const root = document.documentElement.dataset;
+    root.lyricsSize = settings.lyricsSize;
+    root.wordFill = settings.wordHighlight ? 'on' : 'off';
+  }, [settings.lyricsSize, settings.wordHighlight]);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  useEffect(() => { if (native) getVersion().then(setAppVersion, () => undefined); }, [native]);
   // The stream URL alone is no promise of a picture. Only switch to the video's own audio
   // once a frame has decoded, so a stalled video never leaves its sound over black.
   const [videoShown, setVideoShown] = useState<string | null>(null);
@@ -152,11 +188,12 @@ export default function App() {
     }
   }, [musicVideo.status, musicVideo.videoId, pictureUp, player, snapshot.track, song?.id, swap, videoMode]);
 
-  // Searching or opening a page leaves theater and full screen.
+  // Searching or opening a page leaves theater and full screen (and the compact player sheet).
   const routeRef = useRef(route);
   useEffect(() => {
     if (routeRef.current === route) return;
     routeRef.current = route;
+    setPlayerOpen(false);
     setVideoView((view) => {
       if (view !== 'inline') void setFullscreenWindow(false).catch(() => undefined);
       return 'inline';
@@ -193,75 +230,6 @@ export default function App() {
     return Math.max(0, player.currentTime() - latency);
   }, [engine, player]);
 
-
-  // Handle setup completion
-  const handleSetupComplete = useCallback((state: SetupState) => {
-    localStorage.setItem('malice:setup-complete', 'true');
-    localStorage.setItem('malice:color-scheme', state.colorScheme);
-    if (state.customColor) {
-      localStorage.setItem('malice:custom-color', state.customColor);
-    }
-    
-    // Apply color scheme immediately
-    const root = document.documentElement;
-    if (state.colorScheme === 'custom' && state.customColor) {
-      root.style.setProperty('--accent', state.customColor);
-    } else {
-      root.style.setProperty('--accent', '#FF664D');
-      root.style.setProperty('--on-accent', '#20120E');
-      root.style.setProperty('--accent-soft', '#49302F');
-    }
-    
-    setSetupComplete(true);
-  }, []);
-
-  // Apply color scheme from setup
-  useEffect(() => {
-    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
-    const customColor = localStorage.getItem('malice:custom-color');
-    const root = document.documentElement;
-    
-    if (colorScheme === 'custom' && customColor) {
-      // Apply custom color to accent
-      root.style.setProperty('--accent', customColor);
-    } else {
-      // Default coral palette
-      root.style.setProperty('--accent', '#FF664D');
-      root.style.setProperty('--on-accent', '#20120E');
-      root.style.setProperty('--accent-soft', '#49302F');
-    }
-  }, [setupComplete]);
-
-  // Handle cover art color extraction when needed
-  useEffect(() => {
-    const colorScheme = localStorage.getItem('malice:color-scheme') || 'default';
-    if (colorScheme !== 'coverArt' || !snapshot.track?.artUrl) return;
-    
-    const signal = new AbortController();
-    void extractArtworkPalette(snapshot.track.artUrl, signal.signal)
-      .then((palette) => {
-        if (!signal.signal.aborted) {
-          const root = document.documentElement;
-          root.style.setProperty('--accent', palette.accent);
-          root.style.setProperty('--on-accent', palette.onAccent);
-          root.style.setProperty('--accent-soft', palette.accentSoft);
-        }
-      })
-      .catch(() => {
-        // Fall back to default on error
-        const root = document.documentElement;
-        root.style.setProperty('--accent', '#FF664D');
-        root.style.setProperty('--on-accent', '#20120E');
-        root.style.setProperty('--accent-soft', '#49302F');
-      });
-    
-    return () => signal.abort();
-  }, [snapshot.track?.artUrl, setupComplete]);
-
-  // Handle setup completion with color scheme storage
-
-
-
   const playingRef = useRef(false);
   playingRef.current = snapshot.state === 'playing';
   const attachCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -275,52 +243,6 @@ export default function App() {
     visualizerRef.current = visualizer;
   }, [engine, palette.accent]);
   useEffect(() => () => { visualizerRef.current?.dispose(); visualizerRef.current = null; }, []);
-
-
-  // Comprehensive artwork-driven theming with dynamic contrast
-  useEffect(() => {
-    const root = document.documentElement;
-    
-    // Apply primary accent and variations
-    root.style.setProperty('--accent', artworkTheme.accent);
-    root.style.setProperty('--on-accent', artworkTheme.onAccent);
-    root.style.setProperty('--accent-soft', artworkTheme.accentSoft);
-    
-    // Apply color variations for different UI states
-    root.style.setProperty('--accent-dark', artworkTheme.accentDark);
-    root.style.setProperty('--accent-light', artworkTheme.accentLight);
-    
-    // Apply gradient colors for backgrounds
-    for (let i = 0; i < artworkTheme.gradient.length; i++) {
-      root.style.setProperty(`--gradient-${i + 1}`, artworkTheme.gradient[i]);
-    }
-    
-    // Calculate dynamic foreground colors based on accent luminance
-    const accentLuminance = calculateLuminance(artworkTheme.accent);
-    const isLightAccent = accentLuminance > 0.5;
-    
-    // Choose foreground colors for maximum contrast
-    if (isLightAccent) {
-      // Light background: use dark text
-      root.style.setProperty('--fg-primary', '#1a1a1a');
-      root.style.setProperty('--fg-secondary', '#333333');
-      root.style.setProperty('--fg-icon', '#1a1a1a');
-      root.style.setProperty('--fg-button', '#1a1a1a');
-      root.style.setProperty('--fg-muted', '#666666');
-    } else {
-      // Dark background: use light text
-      root.style.setProperty('--fg-primary', '#FFFFFF');
-      root.style.setProperty('--fg-secondary', '#E8E8ED');
-      root.style.setProperty('--fg-icon', '#FFFFFF');
-      root.style.setProperty('--fg-button', '#FFFFFF');
-      root.style.setProperty('--fg-muted', '#AAA5B0');
-    }
-    
-    // Update visualizer with new accent color
-    if (visualizerRef.current) {
-      visualizerRef.current.setAccent(artworkTheme.accent);
-    }
-  }, [artworkTheme]);
 
   useEffect(() => {
     visualizerRef.current?.setPlaying(snapshot.state === 'playing');
@@ -353,6 +275,77 @@ export default function App() {
   const probeKey = snapshot.state === 'playing' ? (snapshot.track?.id ?? null) : null;
   const { peak } = useAnalyserProbe(engine, probeKey, onAnalyserResult);
 
+  // A song YouTube will not play (removed, region-locked, Premium-only) skips to the next
+  // one instead of stopping the queue. Five failures in a row stop it: likely no network.
+  const skips = useRef(0);
+  const failedId = snapshot.state === 'error' ? snapshot.track?.id ?? null : null;
+  const hasNext = snapshot.index < snapshot.queue.length - 1 || snapshot.repeat === 'all';
+  useEffect(() => {
+    if (snapshot.state === 'playing') skips.current = 0;
+  }, [snapshot.state]);
+  useEffect(() => {
+    if (!failedId || !hasNext || skips.current >= 5) return;
+    skips.current += 1;
+    setNotice('Song unavailable, skipping');
+    const timer = window.setTimeout(() => void player.next(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [failedId, hasNext, player]);
+
+  // Once a song is playing, start fetching the next one so skipping (or the song ending)
+  // does not wait on a lookup. Shuffle picks at random, so there is nothing to prefetch.
+  const nextTrack = !snapshot.shuffle && snapshot.repeat !== 'one' ? snapshot.queue[snapshot.index + 1] ?? null : null;
+  useEffect(() => {
+    if (!native || snapshot.state !== 'playing' || !nextTrack) return;
+    const timer = window.setTimeout(() => {
+      if (!videoMode) { prefetchTrackSource(nextTrack); return; }
+      // Video mode plays a song from its music video (picture and that recording's sound),
+      // so warm those: the video stream and its audio. A song without one gets its own audio.
+      void prefetchMusicVideo(nextTrack).then((videoId) => prefetchTrackSource(videoId
+        ? { ...nextTrack, id: `yt:${videoId}`, durationSec: 0 } : nextTrack));
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [native, nextTrack, snapshot.state, videoMode]);
+
+  // Autoplay: on the last song of the queue (repeat off), add YouTube Music's radio for
+  // it, once per song, so playback carries on with similar songs.
+  const radioFor = useRef<string | null>(null);
+  const lastInQueue = snapshot.index >= 0 && snapshot.index === snapshot.queue.length - 1;
+  const radioSeed = song?.source === 'youtube' && song.id.startsWith('yt:') ? song.id.slice(3) : null;
+  useEffect(() => {
+    if (!native || !settings.autoplay || !lastInQueue || snapshot.repeat !== 'off' || !radioSeed) return;
+    if (snapshot.state !== 'playing' || radioFor.current === radioSeed) return;
+    radioFor.current = radioSeed;
+    const known = new Set(player.getSnapshot().queue.map((track) => track.id));
+    musicRadio(radioSeed).then((items) => {
+      const fresh = items.filter((item) => !known.has(`yt:${item.id}`)).slice(0, 25).map(musicTrack);
+      if (fresh.length) void player.enqueue(fresh, 'end');
+    }, () => { radioFor.current = null; });
+  }, [native, settings.autoplay, lastInQueue, snapshot.repeat, snapshot.state, radioSeed, player]);
+
+  useIntegrations({
+    native, song, playing: snapshot.state === 'playing', positionSec: snapshot.positionSec, durationSec: snapshot.durationSec,
+    discord: settings.discordRpc, discordAppId: settings.discordAppId, lastfm: settings.lastfm,
+  });
+
+  // When a song whose video was warmed starts in video mode, go straight to the video's
+  // audio instead of starting the album track and swapping once the picture shows. If the
+  // video then fails, the swap effect above falls back to the track's own audio.
+  const startedId = snapshot.track?.id ?? null;
+  useEffect(() => {
+    const track = snapshot.track;
+    if (!native || !videoMode || !track || swap?.videoTrackId === track.id || track.id !== song?.id) return;
+    let active = true;
+    void warmVideoFor(track).then((videoId) => {
+      if (!active || !videoId || `yt:${videoId}` === track.id || player.getSnapshot().track?.id !== track.id) return;
+      setSwap({ original: track, videoTrackId: `yt:${videoId}` });
+      void player.replaceCurrent({ ...track, id: `yt:${videoId}`, durationSec: 0 }, player.currentTime())
+        .catch(() => setNotice('Music video audio failed'));
+    });
+    return () => { active = false; };
+    // Once per song start (the snapshot changes every tick, the track ID once per song).
+    // Turning video mode on mid-song keeps the usual swap, which waits for a picture.
+  }, [startedId]);
+
   // Bound the cache once per played track. The playing file is protected, as are local
   // library paths; `.part` downloads are skipped inside the Rust walk.
   useEffect(() => {
@@ -361,10 +354,10 @@ export default function App() {
     evictedTrackRef.current = snapshot.track.id;
 
     const keep = keepPathsForTrack(snapshot.track);
-    void cacheEvict(DEFAULT_CACHE_CAP_BYTES, keep).catch((error) => {
+    void cacheEvict(settings.cacheMb * 1024 * 1024, keep).catch((error) => {
       note(`cache evict failed: ${String(error)}`);
     });
-  }, [note, snapshot.state, snapshot.track]);
+  }, [note, settings.cacheMb, snapshot.state, snapshot.track]);
 
   const resolveYouTube = useCallback(async (target: string) => {
     target = target.trim();
@@ -469,20 +462,22 @@ export default function App() {
     note(`seek to 80% took ${elapsed}ms${elapsed >= 500 ? ' — release-build protocol problem?' : ''}`);
   }, [engine, note, player, setCheck, snapshot.durationSec, snapshot.track]);
 
+  const eq = settings.eqGains;
   const updateBand = useCallback(
     (index: number, db: number) => {
-      engine.setBandGain(index, db);
-      setEq((previous) => previous.map((value, i) => (i === index ? db : value)));
+      updateSettings({ eqGains: getSettings().eqGains.map((value, i) => (i === index ? db : value)), eqPreset: null });
     },
-    [engine],
+    [],
   );
 
   // ---- Music actions shared by every view -------------------------------------------
 
-  const playItems = useCallback((items: MusicItem[], index: number, shuffle = false) => {
+  const playItems = useCallback((items: MusicItem[], index: number, shuffle = false, from?: MusicItem) => {
     const playable = items.map((item, original) => ({ item, original }))
       .filter(({ item }) => item.kind === 'song' && item.available);
     if (!playable.length) return;
+    // Recently played: where it was played from, else the song that was picked.
+    recordPlay(from ?? (items[index]?.kind === 'song' ? items[index] : playable[0].item));
     const queue = playable.map(({ item }) => musicTrack(item));
     let start = Math.max(0, playable.findIndex(({ original }) => original === index));
     // Shuffle buttons turn shuffle on; plain Play keeps the user's current setting.
@@ -496,11 +491,11 @@ export default function App() {
     return (await browseMusic(item.id, item.kind)).items;
   }, []);
 
-  const playCollection = useCallback((item: MusicItem, shuffle = false) => {
+  const playCollection = useCallback((item: MusicItem, shuffle = false, from?: MusicItem) => {
     setNotice(null);
     tracksOf(item).then((items) => {
       if (!items.some((entry) => entry.kind === 'song' && entry.available)) { setNotice('Nothing playable'); return; }
-      playItems(items, 0, shuffle);
+      playItems(items, 0, shuffle, from ?? item);
     }, (error: unknown) => setNotice(error instanceof Error ? error.message : 'Music unavailable'));
   }, [playItems, tracksOf]);
 
@@ -519,7 +514,28 @@ export default function App() {
     else if (canPlay && item.available) playItems([item], 0);
   }, [canPlay, go, playItems]);
 
-  const openMenu = useCallback((event: MouseEvent, item: MusicItem, context?: MusicItem[]) => {
+  const libraryChanged = useCallback(() => {
+    reloadLibrary('playlists');
+    reloadLibrary('songs');
+    reloadLibrary('artists');
+  }, [reloadLibrary]);
+  const followedArtists = library.sections.artists;
+  const follows = useCallback((channelId: string) => (connected && followedArtists.loaded && !followedArtists.continuation
+    ? followedArtists.items.some((item) => item.id === channelId) : null), [connected, followedArtists]);
+
+  /** Songs a menu action applies to: the song itself, or every playable song in a collection. */
+  const songIdsOf = useCallback(async (item: MusicItem) => (await tracksOf(item))
+    .filter((entry) => entry.kind === 'song' && entry.available && /^[\w-]{11}$/u.test(entry.id)).map((entry) => entry.id)
+    .slice(0, 200), [tracksOf]);
+
+  const openAddToPlaylist = useCallback((item: MusicItem) => {
+    songIdsOf(item).then((songs) => {
+      if (!songs.length) { setNotice('Nothing to add'); return; }
+      setDialog({ kind: 'add', item, songs });
+    }, () => setNotice('Music unavailable'));
+  }, [songIdsOf]);
+
+  const openMenu = useCallback((event: MouseEvent, item: MusicItem, context?: MusicItem[], extra?: MenuEntry[]) => {
     event.preventDefault();
     event.stopPropagation();
     const target = event.currentTarget as HTMLElement;
@@ -534,6 +550,15 @@ export default function App() {
         { label: 'Play next', icon: 'queue-next', disabled: !playable, onSelect: () => enqueue(item, 'next') },
         { label: 'Add to queue', icon: 'queue', disabled: !playable, onSelect: () => enqueue(item, 'end') },
       ]);
+      if (connected && item.available) {
+        const liked = knownRating(item.id) === 'like';
+        groups.push([
+          { label: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', icon: liked ? 'heart-filled' : 'heart',
+            onSelect: () => toggleLike(item.id, !liked) },
+          { label: 'Add to playlist', icon: 'playlist-add', onSelect: () => openAddToPlaylist(item) },
+          ...(extra ?? []),
+        ]);
+      }
       const artists = (item.artists ?? []).slice(0, 4);
       groups.push([
         ...artists.map((artist) => ({
@@ -555,7 +580,10 @@ export default function App() {
           : { label: 'Play next', icon: 'queue-next', disabled: !playable, onSelect: () => enqueue(item, 'next') },
         { label: 'Add to queue', icon: 'queue', disabled: !playable, onSelect: () => enqueue(item, 'end') },
       ]);
-      groups.push([{ label: item.kind === 'album' ? 'Go to album' : 'Open playlist', icon: item.kind === 'album' ? 'album' : 'list', onSelect: () => openItem(item) }]);
+      groups.push([
+        { label: item.kind === 'album' ? 'Go to album' : 'Open playlist', icon: item.kind === 'album' ? 'album' : 'list', onSelect: () => openItem(item) },
+        ...(connected ? [{ label: 'Add to playlist', icon: 'playlist-add' as const, onSelect: () => openAddToPlaylist(item) }] : []),
+      ]);
     }
     if (link) {
       groups.push([
@@ -567,12 +595,13 @@ export default function App() {
       x: fromButton ? rect.right - 4 : event.clientX, y: fromButton ? rect.bottom + 4 : event.clientY,
       label: item.title, groups,
     });
-  }, [canPlay, enqueue, openItem, playCollection, playItems]);
+  }, [canPlay, connected, enqueue, openAddToPlaylist, openItem, playCollection, playItems, toggleLike]);
 
   const currentId = song?.id.startsWith('yt:') ? song.id.slice(3) : null;
   const actions: MusicActions = {
     canPlay, currentId, playing: snapshot.state === 'playing',
     playItems, playCollection, enqueue, open: openItem, menu: openMenu,
+    connected, notify: setNotice, libraryChanged, newPlaylist: (songs = []) => setDialog({ kind: 'create', songs }), follows,
   };
 
   const submitSearch = () => {
@@ -595,9 +624,7 @@ export default function App() {
     switch (route.name) {
       case 'home':
         return <HomePage home={home} connected={connected} signIn={signIn}
-          name={account.profile?.name?.split(/\s+/u)[0] ?? null} track={snapshot.track}
-          progress={snapshot.durationSec > 0 ? snapshot.positionSec / snapshot.durationSec : 0}
-          playing={snapshot.state === 'playing' || snapshot.state === 'loading'} onTogglePlay={togglePlay} />;
+          name={account.profile?.name?.split(/\s+/u)[0] ?? null} />;
       case 'library':
         return <LibraryPage tab={route.tab} onTab={(tab) => go({ name: 'library', tab }, true)}
           sections={library.sections} onMore={library.more} onRetry={library.reload} connected={connected} signIn={signIn} />;
@@ -611,14 +638,24 @@ export default function App() {
         return <DiscographyPage key={route.id} id={route.id} title={route.title} initial={route.releases}
           onBack={() => go({ name: 'artist', id: route.id, title: route.title })} />;
       case 'collection':
-        return <CollectionPage key={route.item.id} item={route.item} />;
+        return <CollectionPage key={route.item.id} item={route.item}
+          inLibrary={library.sections.playlists.loaded
+            ? library.sections.playlists.items.some((entry) => entry.id.replace(/^VL/u, '') === route.item.id.replace(/^VL/u, ''))
+            : null}
+          onDeleted={() => go({ name: 'library', tab: 'playlists' })} />;
       case 'settings':
         return <SettingsPage phase={account.phase} profile={account.profile} busy={account.busy} nativeAvailable={native}
           onConnect={() => void account.connect()} onDisconnect={() => void account.disconnect()}
-          audio={<>
-            <VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />
-            <EqPanel gains={eq} onChange={updateBand} />
-          </>}
+          settings={settings} onChange={changeSettings} onRunSetup={() => changeSettings({ setupDone: false })}
+          navExpanded={navExpanded} onNavExpanded={(value) => { store('malice.nav.expanded', value); setNavExpanded(value); }}
+          toolchainVersion={toolchain?.version ?? null} onUpdateToolchain={recheck} appVersion={appVersion}
+          onClearCache={async () => {
+            await cacheEvict(0, keepPathsForTrack(snapshot.track));
+            setNotice('Cache cleared');
+          }}
+          licenses={musicNotices}
+          visualizer={<VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />}
+          equalizer={<EqPanel gains={eq} onChange={updateBand} />}
           source={<SourcePanel url={url} onUrlChange={setUrl} onResolve={() => void resolveYouTube(url)}
             onOpenLocal={() => void openLocal()} busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={native} />}
           diagnostics={
@@ -641,23 +678,84 @@ export default function App() {
     }
   })();
 
-  // Show setup wizard on first run
-  if (!setupComplete) {
-    return <Setup 
-      onComplete={handleSetupComplete}
-      account={account}
-      onConnect={() => void account.connect()}
-    />;
-  }
-
   // Liked Songs leads the sidebar playlists; the account list may also include it.
   const playlists = connected ? [LIKED_SONGS, ...library.sections.playlists.items.filter((item) => item.id !== 'LM')] : [];
+
+  if (!settings.setupDone) {
+    return (
+      <Setup settings={settings} onChange={changeSettings} palette={palette} account={account} nativeAvailable={native}
+        onConnect={() => void account.connect()} onDone={() => changeSettings({ setupDone: true })} />
+    );
+  }
+
+  const createAndAdd = async (fields: { title: string; description: string; privacy: 'PUBLIC' | 'UNLISTED' | 'PRIVATE' }, songs: string[]) => {
+    const id = await createPlaylist(fields.title, fields.description, fields.privacy, songs);
+    setDialog(null);
+    setNotice(songs.length ? `Added to ${fields.title}` : 'Playlist created');
+    libraryChanged();
+    go({ name: 'collection', item: {
+      id, kind: 'playlist', title: fields.title, artist: account.profile?.name ?? '', album: null,
+      durationSec: 0, artUrl: null, available: true,
+    } });
+  };
+
+  const dialogs = dialog?.kind === 'create' ? (
+    <PlaylistForm mode="create" onCancel={() => setDialog(null)} onSave={(fields) => createAndAdd(fields, dialog.songs)} />
+  ) : dialog?.kind === 'add' ? (
+    <AddToPlaylist songTitle={dialog.item.title} playlists={library.sections.playlists.items}
+      loading={library.sections.playlists.busy} onClose={() => setDialog(null)}
+      onNew={() => setDialog({ kind: 'create', songs: dialog.songs })}
+      onPick={async (playlist) => {
+        const added = await addToPlaylist(playlist.id, dialog.songs);
+        setDialog(null);
+        setNotice(added === 0 ? `Already in ${playlist.title}` : `Added to ${playlist.title}`);
+        libraryChanged();
+      }} />
+  ) : null;
+
+  const nowPlaying = (
+    <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
+      onSeek={(seconds) => player.seek(seconds)}
+      onVolume={(value) => { player.setVolume(value); setVolume(value); }}
+      onPrevious={() => void player.previous()} onNext={() => void player.next()}
+      onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)}
+      collapsed={compact ? false : playerCollapsed}
+      onCollapse={compact ? () => setPlayerOpen(false)
+        : (value) => { store('malice.player.collapsed', value); setPlayerCollapsed(value); }}
+      sheet={sheet} onSheet={setSheet}
+      video={musicVideo} song={song} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
+      videoView={videoView} onVideoView={setVideoView}
+      onVideoReady={setVideoShown}
+      onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
+      onJump={(index) => void player.playQueue(snapshot.queue, index)}
+      onClearQueue={() => player.clearUpcoming()}
+      liked={connected ? rating === 'like' : null}
+      onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined}
+      onAddToPlaylist={connected && song?.source === 'youtube' ? () => {
+        const videoId = song.id.replace(/^yt:/u, '');
+        setDialog({ kind: 'add', songs: [videoId], item: {
+          id: videoId, kind: 'song', title: song.title, artist: song.artist ?? '', album: song.album ?? null,
+          durationSec: song.durationSec, artUrl: song.artUrl, available: true,
+        } });
+      } : undefined}
+      playbackRate={settings.playbackRate} onPlaybackRate={(playbackRate) => changeSettings({ playbackRate })} />
+  );
 
   return (
     <MusicContext.Provider value={actions}>
       <AppShell palette={palette} navExpanded={navExpanded} playerCollapsed={playerCollapsed}
+        artworkInspired={settings.colorScheme === 'artwork'}
+        compact={compact} playerOpen={playerOpen}
+        miniPlayer={compact ? (
+          <MiniPlayer track={snapshot.track} playing={snapshot.state === 'playing' || snapshot.state === 'loading'}
+            progress={snapshot.durationSec > 0 ? snapshot.positionSec / snapshot.durationSec : 0}
+            onTogglePlay={togglePlay} onNext={() => void player.next()} onOpen={() => setPlayerOpen(true)}
+            liked={connected ? rating === 'like' : null}
+            onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined} />
+        ) : null}
         nav={
-          <SideNav expanded={navExpanded} connected={connected} route={route} playlists={playlists}
+          <SideNav expanded={compact ? false : navExpanded} compact={compact} connected={connected} route={route} playlists={playlists}
+            onNewPlaylist={connected ? () => setDialog({ kind: 'create', songs: [] }) : undefined}
             onToggle={() => setNavExpanded((value) => { store('malice.nav.expanded', !value); return !value; })}
             onOpenPlaylist={(item) => go({ name: 'collection', item })}
             onNavigate={(target) => go(target === 'library' ? { name: 'library', tab: 'playlists' } : { name: target })} />
@@ -676,25 +774,10 @@ export default function App() {
                 onDisconnect={() => void account.disconnect()} />
             } />
         }
-        player={
-          <NowPlaying snapshot={snapshot} volume={volume} onTogglePlay={togglePlay}
-            onSeek={(seconds) => player.seek(seconds)}
-            onVolume={(value) => { player.setVolume(value); setVolume(value); }}
-            onPrevious={() => void player.previous()} onNext={() => void player.next()}
-            onShuffle={(on) => player.setShuffle(on)} onRepeat={(mode) => player.setRepeat(mode)}
-            collapsed={playerCollapsed}
-            onCollapse={(value) => { store('malice.player.collapsed', value); setPlayerCollapsed(value); }}
-            sheet={sheet} onSheet={setSheet}
-            video={musicVideo} song={song} videoMode={videoMode} onVideoMode={setVideoMode} currentTime={heardTime}
-            videoView={videoView} onVideoView={setVideoView}
-            onVideoReady={setVideoShown}
-            onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
-            onJump={(index) => void player.playQueue(snapshot.queue, index)}
-            playbackSpeed={playbackSpeed}
-            onPlaybackSpeed={changeSpeed} />
-        }
+        player={nowPlaying}
         overlay={<>
           <ContextMenu request={menu} onClose={() => setMenu(null)} />
+          {dialogs}
           <div className="notice" role="status" aria-live="polite" data-visible={notice ? true : undefined}>{notice}</div>
         </>}>
         {page}

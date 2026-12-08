@@ -326,6 +326,111 @@ describe('PlayerController', () => {
     expect(audio().playCalls).toBe(2);
   });
 
+  it('shuffles once: back and forward walk the same order, and off restores it', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const tracks = ['yt:a', 'yt:b', 'yt:c', 'yt:d', 'yt:e', 'yt:f'].map((id) => makeTrack(id));
+    controller.setShuffle(true);
+    await controller.playQueue(tracks, 2);
+    const order = controller.getSnapshot().queue.map((track) => track.id);
+    expect(order[0]).toBe('yt:c');
+    expect([...order].sort()).toEqual(tracks.map((track) => track.id));
+    await controller.next();
+    await controller.next();
+    const third = controller.getSnapshot().track?.id;
+    await controller.previous();
+    await controller.next();
+    expect(controller.getSnapshot().track?.id).toBe(third);
+    expect(controller.getSnapshot().queue.map((track) => track.id)).toEqual(order);
+    controller.setShuffle(false);
+    expect(controller.getSnapshot().queue.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
+    expect(controller.getSnapshot().track?.id).toBe(third);
+  });
+
+  it('Previous restarts after 2 s, goes back on a second press, and restarts at the start', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const tracks = ['yt:a', 'yt:b'].map((id) => makeTrack(id));
+    await controller.playQueue(tracks, 1);
+    controller.seek(30);
+    await controller.previous();
+    expect(controller.getSnapshot().track?.id).toBe('yt:b');
+    expect(controller.getSnapshot().positionSec).toBe(0);
+    await controller.previous();
+    expect(controller.getSnapshot().track?.id).toBe('yt:a');
+    await controller.previous();
+    expect(controller.getSnapshot().track?.id).toBe('yt:a');
+    expect(controller.getSnapshot().positionSec).toBe(0);
+  });
+
+  it('clears what is up next without touching the current song', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const tracks = ['yt:a', 'yt:b', 'yt:c'].map((id) => makeTrack(id));
+    await controller.playQueue(tracks, 1);
+    controller.clearUpcoming();
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.queue.map((track) => track.id)).toEqual(['yt:a', 'yt:b']);
+    expect(snapshot.track?.id).toBe('yt:b');
+  });
+
+  it('advances when the element plays past the song without firing ended', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const first = makeTrack('yt:a', 100);
+    const second = makeTrack('yt:b');
+    await controller.playTrack(first, [first, second]);
+    audio().currentTime = 102.5;
+    audio().dispatchEvent(new Event('timeupdate'));
+    await vi.waitFor(() => expect(controller.getSnapshot().track?.id).toBe('yt:b'));
+  });
+
+  it('uses the stream lookup length over a doubled element duration when metadata has none', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+      durationHint: () => 356,
+    });
+    const first = makeTrack('yt:a', 0);
+    const second = makeTrack('yt:b');
+    await controller.playTrack(first, [first, second]);
+    Object.defineProperty(audio(), 'duration', { configurable: true, value: 712 });
+    audio().dispatchEvent(new Event('durationchange'));
+    expect(controller.getSnapshot().durationSec).toBe(356);
+    audio().currentTime = 358.5;
+    audio().dispatchEvent(new Event('timeupdate'));
+    await vi.waitFor(() => expect(controller.getSnapshot().track?.id).toBe('yt:b'));
+  });
+
+  it('shows the seek target at once and keeps it until the element confirms', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    await controller.playTrack(makeTrack('yt:a', 200), [makeTrack('yt:a', 200)]);
+    audio().currentTime = 10;
+    audio().dispatchEvent(new Event('timeupdate'));
+    controller.seek(80);
+    expect(controller.getSnapshot().positionSec).toBe(80);
+    // WebKit can still report a stale position mid-seek; the clock does not jump back.
+    (audio() as unknown as { seeking: boolean }).seeking = true;
+    audio().currentTime = 9;
+    audio().dispatchEvent(new Event('timeupdate'));
+    expect(controller.currentTime()).toBe(80);
+    (audio() as unknown as { seeking: boolean }).seeking = false;
+    audio().currentTime = 80.02;
+    audio().dispatchEvent(new Event('seeked'));
+    expect(controller.getSnapshot().positionSec).toBeCloseTo(80.02);
+  });
+
   it('advances when the browser reports pause just before ended', async () => {
     const engine = fakeEngine();
     const controller = new PlayerController({

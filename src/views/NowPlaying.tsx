@@ -1,25 +1,23 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlayerSnapshot, RepeatMode } from '../core/player/types';
 import type { ArtistLink, Track } from '../core/library/types';
 import { formatTime } from '../core/player/formatTime';
-import { safeArtworkUrl, highResolutionArtworkUrl } from '../core/library/artwork';
 import {
   closeWindow, customWindowControls, isFullscreenWindow, minimizeWindow, setFullscreenWindow, toggleMaximizeWindow,
 } from '../core/platform/window';
 import { Icon, PlayingBars } from './Icon';
 import { TrackArtwork } from './TrackArtwork';
-import { Artwork, ArtistNames, albumItem } from './media';
+import { AmbientBackground } from './AmbientBackground';
+import { Artwork, ArtistNames, albumItem, artistOnly } from './media';
+import { PlayerOptions } from './PlayerOptions';
+import { useLyricsOffset } from '../features/settings/useSettings';
 import { useMusic } from './MusicContext';
 import { LyricsView } from './Lyrics';
 import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
-import { useArtworkGradient } from '../features/theme/useArtworkGradient';
-import { useArtworkTheme } from '../features/theme/useArtworkTheme';
-import './NowPlaying.css';
-import { SpeedControl } from '../features/playbackSpeed/SpeedControl';
 import type { MusicItem } from '../core/music/types';
 import { MusicVideo } from './MusicVideo';
 import type { VideoStatus } from '../features/player/useMusicVideo';
@@ -29,6 +27,16 @@ import {
 } from './videoMorph';
 
 export type PlayerSheet = 'none' | 'queue' | 'lyrics' | 'about';
+
+/** The context card's open/close: long and soft, settling without overshoot. */
+const FOLD_MS = 560;
+const FOLD_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
+
+const TABS: { value: Exclude<PlayerSheet, 'none'>; label: string; icon: 'queue' | 'lyrics' | 'info' }[] = [
+  { value: 'queue', label: 'Queue', icon: 'queue' },
+  { value: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
+  { value: 'about', label: 'Info', icon: 'info' },
+];
 export type VideoView = 'inline' | 'theater' | 'fullscreen';
 
 const IDLE_MS = 2200;
@@ -81,7 +89,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
-  playbackSpeed = 1.0, onPlaybackSpeed,
+  liked = null, onLike, onAddToPlaylist, onClearQueue, playbackRate = 1, onPlaybackRate,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -109,16 +117,26 @@ export function NowPlaying({
   onVideoView?: (view: VideoView) => void;
   onVideoReady?: (url: string) => void;
   onVideoFailed?: (url: string) => void;
-  /** Playback speed (0.75x, 1.0x, 1.5x, 2.0x) */
-  playbackSpeed?: number;
-  onPlaybackSpeed?: (speed: number) => void;
+  /** Removes everything up next. */
+  onClearQueue?: () => void;
+  /** Opens the add-to-playlist dialog for the current song. */
+  onAddToPlaylist?: () => void;
+  /** The account's rating of the song; null when unknown or signed out. */
+  liked?: boolean | null;
+  onLike?: (liked: boolean) => void;
+  playbackRate?: number;
+  onPlaybackRate?: (rate: number) => void;
 }) {
   const { track, state, positionSec, durationSec, shuffle, repeat, error, queue, index } = snapshot;
   const music = useMusic();
   const current = song ?? track;
   const lyrics = useLyrics(current);
-  const gradient = useArtworkGradient(current?.artUrl ?? null);
-  const artworkTheme = useArtworkTheme(current?.artUrl ?? null);
+  // This song's lyric timing fix: lyrics follow the audio shifted by it, and seeking from a
+  // line lands where that line is actually sung.
+  const [offsetMs] = useLyricsOffset(current?.id ?? null);
+  const lyricTime = useMemo(() => (currentTime ? () => currentTime() - offsetMs / 1000 : undefined), [currentTime, offsetMs]);
+  const lyricSeek = useCallback((seconds: number) => onSeek(Math.max(0, seconds + offsetMs / 1000)), [onSeek, offsetMs]);
+  const synced = lyrics.status === 'ready' && lyrics.lyrics.sync !== 'none' && lyrics.lyrics.lines.length > 0;
   // Checked for every song: the video button is disabled ahead of time when there is none.
   const videoUnavailable = video?.available === false || video?.status === 'none';
   const albumLink: MusicItem | null = current?.albumId && current.album
@@ -126,7 +144,6 @@ export function NowPlaying({
   const loaded = track !== null;
   const busy = state === 'playing' || state === 'loading';
   const repeatNext: RepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
-  const backdrop = highResolutionArtworkUrl(track?.artUrl ?? null) ?? safeArtworkUrl(track?.artUrl ?? null);
   const [localView, setLocalView] = useState<VideoView>('inline');
   const videoView = controlledView ?? localView;
   const setVideoView = onVideoView ?? setLocalView;
@@ -168,51 +185,114 @@ export function NowPlaying({
 
   // Lyrics are for listening: while a music video plays they are off (its audio is a different edit).
   const lyricsBlocked = videoUrl !== null;
-  // Queue and About can sit under the lyrics: the lyrics keep their size and the panel scrolls.
   const panel = useRef<HTMLDivElement>(null);
-  const lyricsBox = useRef<HTMLDivElement>(null);
-  const [under, setUnder] = useState<{ height: number; queue: boolean; about: boolean } | null>(null);
-  const withLyrics = sheet === 'lyrics' && under !== null && (under.queue || under.about);
-  const queueShown = sheet === 'queue' || (withLyrics && under.queue);
-  const aboutShown = sheet === 'about' || (withLyrics && under.about);
-  /** What to fall back to when the lyrics close with something open under them. */
-  const leftUnder = (): PlayerSheet => (under?.queue ? 'queue' : under?.about ? 'about' : 'none');
   useEffect(() => {
-    if (lyricsBlocked && sheet === 'lyrics') {
-      setUnder(null);
-      onSheet?.(leftUnder());
-    }
-    // leftUnder reads the same state as `under`.
-  }, [lyricsBlocked, sheet, onSheet, under]);
-  useEffect(() => {
-    if (sheet !== 'lyrics' && under !== null) setUnder(null);
-  }, [sheet, under]);
-  const toggleLyrics = () => {
-    if (sheet === 'lyrics') { onSheet?.(leftUnder()); setUnder(null); return; }
-    onSheet?.('lyrics');
-    // Opening lyrics over the queue or About keeps that panel open below them.
-    if (sheet === 'queue' || sheet === 'about') {
-      setUnder({ height: Math.round((panel.current?.clientHeight ?? 640) * 0.62), queue: sheet === 'queue', about: sheet === 'about' });
-    }
+    if (lyricsBlocked && sheet === 'lyrics') onSheet?.('none');
+  }, [lyricsBlocked, sheet, onSheet]);
+  // With a tab open the player card folds to a small header so the context card gets the
+  // room. A playing music video keeps its picture, so the card stays full size then.
+  const compactPlayer = sheet !== 'none' && videoUrl === null;
+  const sheetOpen = sheet !== 'none';
+  // The open view stays mounted while the card folds, so it fades out instead of vanishing.
+  const shownSheet = usePresence<Exclude<PlayerSheet, 'none'>>(sheetOpen ? sheet as Exclude<PlayerSheet, 'none'> : null, FOLD_MS);
+  // Opening and closing the context card is one movement: the player card's height glides
+  // to its new size while the context card fills the rest, the cover flies between the big
+  // picture and the header thumbnail, and the controls slide with it. One easing with no
+  // overshoot for all of it, so nothing arrives early or bounces.
+  const morph = useRef<{ art: DOMRect | null; body: DOMRect; player: number; view: number; compact: boolean } | null>(null);
+  // The fold in flight, so a quick open-close-open takes over from where it is instead of
+  // the old run finishing (and resetting things) halfway through the new one.
+  const fold = useRef<{ token: number; animations: Animation[] }>({ token: 0, animations: [] });
+  const captureMorph = () => {
+    const root = panel.current;
+    const art = compactPlayer ? root?.querySelector('.np-head .art') : hero.current;
+    const body = root?.querySelector('.np-body');
+    const player = root?.querySelector('.np-player');
+    const view = root?.querySelector('.np-context-body');
+    // Mark the fold before the change renders, so nothing else (the top strip's height)
+    // starts its own transition and moves the cards' end sizes mid-fold.
+    if (root) root.dataset.folding = '';
+    morph.current = body && player ? {
+      art: art?.getBoundingClientRect() ?? null, body: body.getBoundingClientRect(),
+      player: player.getBoundingClientRect().height, view: view?.getBoundingClientRect().height ?? 0,
+      compact: compactPlayer,
+    } : null;
   };
-  const toggleUnder = (which: 'queue' | 'about') => {
-    if (sheet !== 'lyrics') { onSheet?.(sheet === which ? 'none' : which); return; }
-    const opening = !under?.[which];
-    setUnder((current) => ({
-      height: current?.height ?? lyricsBox.current?.offsetHeight ?? 360,
-      queue: current?.queue ?? false, about: current?.about ?? false, [which]: opening,
-    }));
-    // Bring the start of the new panel into view without hiding the lyrics.
-    if (opening) window.setTimeout(() => panel.current?.scrollBy?.({ top: 180, behavior: 'smooth' }), 60);
+  useLayoutEffect(() => {
+    const from = morph.current;
+    morph.current = null;
+    const root = panel.current;
+    if (!from || !root || reducedMotion()) { if (root) delete root.dataset.folding; return; }
+    const player = root.querySelector<HTMLElement>('.np-player');
+    const context = root.querySelector<HTMLElement>('.np-context');
+    const body = root.querySelector<HTMLElement>('.np-body');
+    if (!player || !context || !body || typeof player.animate !== 'function') { delete root.dataset.folding; return; }
+    // Take over from a fold still running: `from` was measured mid-flight, so the new
+    // fold starts exactly where the old one is. Its end (and cancel) is ignored.
+    const token = ++fold.current.token;
+    for (const running of fold.current.animations) running.cancel();
+    const animations: Animation[] = [];
+    fold.current.animations = animations;
+    const timing = { duration: FOLD_MS, easing: FOLD_EASING };
+    // The open view stays in the flow, anchored to the card's top so it travels with the
+    // moving edge like a sheet; resizing its scroll box doesn't re-lay out the rows.
+    const view = context.querySelector<HTMLElement>('.np-context-body');
+    const heroBox = hero.current;
+    const release = () => {
+      if (view) { view.style.height = ''; view.style.flex = ''; }
+      if (heroBox) heroBox.style.marginTop = '';
+    };
+    release();
+    // Measure the end state exactly as it will be once the fold finishes: a closing view
+    // takes no room (it is only still mounted to fade out).
+    if (view && !sheetOpen) { view.style.height = '0px'; view.style.flex = 'none'; }
+    const playerTo = player.getBoundingClientRect().height;
+    // The cover is centered by auto margins in the tall card; while the card's height
+    // glides that centre would drift and land with a drop. Hold its final margin instead.
+    if (heroBox && heroBox.offsetParent) heroBox.style.marginTop = getComputedStyle(heroBox).marginTop;
+    if (view) { view.style.height = ''; view.style.flex = ''; }
+    root.dataset.folding = '';
+    const glide = player.animate([{ flex: `0 0 ${from.player}px` }, { flex: `0 0 ${playerTo}px` }], timing);
+    animations.push(glide, context.animate([{ flex: '1 1 0' }, { flex: '1 1 0' }], timing));
+    glide.addEventListener('finish', () => {
+      if (fold.current.token !== token) return;
+      delete root.dataset.folding;
+      release();
+    });
+    const bodyTo = body.getBoundingClientRect();
+    if (from.body.top !== bodyTo.top) {
+      animations.push(body.animate([{ translate: `0 ${from.body.top - bodyTo.top}px` }, { translate: '0 0' }], timing));
+    }
+    // The cover flies whenever it is somewhere else than it was (also when a quick
+    // reversal catches it mid-flight).
+    const art = compactPlayer ? root.querySelector<HTMLElement>('.np-head .art') : hero.current;
+    const to = art?.getBoundingClientRect();
+    if (art && to && from.art && to.width > 0 && (from.compact !== compactPlayer || from.art.top !== to.top)) {
+      animations.push(art.animate([
+        { transformOrigin: 'top left', transform: `translate(${from.art.left - to.left}px, ${from.art.top - to.top}px) scale(${from.art.width / to.width})` },
+        { transformOrigin: 'top left', transform: 'none' },
+      ], timing));
+    }
+    if (from.compact === compactPlayer) return;
+    // Unfolding: the strip's buttons come in with the title rather than popping in first.
+    if (!compactPlayer) {
+      for (const icon of root.querySelectorAll<HTMLElement>('.np-player > .np-top .ghost-icon')) {
+        animations.push(icon.animate([{ opacity: 0 }, { opacity: 1 }],
+          { duration: FOLD_MS * 0.6, delay: FOLD_MS * 0.3, easing: 'ease', fill: 'backwards' }));
+      }
+    }
+    const incoming = root.querySelector<HTMLElement>(compactPlayer ? '.np-head .title-stack' : '.np-meta');
+    if (incoming) {
+      animations.push(incoming.animate([{ opacity: 0 }, { opacity: 1 }],
+        { duration: FOLD_MS * 0.6, delay: FOLD_MS * 0.25, easing: 'ease', fill: 'backwards' }));
+    }
+  }, [compactPlayer, sheetOpen]);
+  /** A tab opens its view; the open tab (or the chevron) folds the context card away. */
+  const openTab = (next: PlayerSheet) => {
+    const target = next === sheet ? 'none' : next;
+    if ((target !== 'none') !== sheetOpen) captureMorph();
+    onSheet?.(target);
   };
-
-  // Opening the lyrics or about panel brings it into view below the controls.
-  useEffect(() => {
-    if ((sheet !== 'lyrics' && sheet !== 'about') || under !== null) return;
-    const panel = document.querySelector(sheet === 'lyrics' ? '.np-lyrics' : '.np-about');
-    if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    // Only when the panel itself changes, not when About is added under lyrics.
-  }, [sheet]);
 
   // A frame handed back by the theater belongs to that video only.
   useEffect(() => { showPoster(heroPoster.current, null); }, [videoUrl]);
@@ -257,6 +337,21 @@ export function NowPlaying({
     </>
   );
 
+  const canLike = Boolean(onLike && current?.id.startsWith('yt:'));
+  const likeButton = canLike ? (
+    <button type="button" className="ghost-icon like-button" aria-pressed={Boolean(liked)}
+      aria-label={liked ? 'Remove from Liked Songs' : 'Add to Liked Songs'} title={liked ? 'Remove from Liked Songs' : 'Like'}
+      onClick={() => onLike?.(!liked)}><Icon name={liked ? 'heart-filled' : 'heart'} /></button>
+  ) : null;
+  const options = (className?: string) => (
+    <PlayerOptions rate={playbackRate} onRate={onPlaybackRate} trackId={current?.id ?? null}
+      lyricsTiming={synced && !lyricsBlocked} className={className} onAddToPlaylist={onAddToPlaylist} />
+  );
+  // Like and the "…" menu sit together beside the title, as in Apple Music.
+  const actions = (likeButton || loaded) ? (
+    <span className="np-actions">{likeButton}{loaded && options()}</span>
+  ) : null;
+
   const queueRow = (item: (typeof queue)[number], position: number) => (
     <li key={`${position}:${item.id}`}>
       <button type="button" aria-current={position === index ? 'true' : undefined} onClick={() => onJump?.(position)}>
@@ -288,58 +383,46 @@ export function NowPlaying({
     );
   }
 
+  const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
 
-  // Apply artwork theme colors to the Now Playing panel
-  useEffect(() => {
-    if (!panel.current) return;
-    
-    const element = panel.current;
-    
-    // Apply theme colors as CSS variables
-    element.style.setProperty('--np-accent', artworkTheme.accent);
-    element.style.setProperty('--np-on-accent', artworkTheme.onAccent);
-    element.style.setProperty('--np-accent-soft', artworkTheme.accentSoft);
-    
-    // Apply gradient colors
-    element.style.setProperty('--np-g1', artworkTheme.gradient[0] ?? '#3a3230');
-    element.style.setProperty('--np-g2', artworkTheme.gradient[1] ?? '#2a2423');
-    element.style.setProperty('--np-g3', artworkTheme.gradient[2] ?? '#4a3a36');
-    element.style.setProperty('--np-g4', artworkTheme.gradient[3] ?? '#211c1b');
-  }, [artworkTheme]);
-
-
-    const inlineVideoControlsVisible = heroHover && !(heroIdle && state === 'playing');
+  // Theater / Full screen / Collapse: a strip above the cover, or, while a music video
+  // plays, a bar over the top of the video that shows when the pointer is on it.
+  const topBar = (
+    <div className="np-top" onDoubleClick={(event) => event.stopPropagation()}>
+      {loaded && !expanded && (
+        <span className="np-views">
+          <button type="button" className="ghost-icon" aria-label="Theater view" title="Theater view"
+            onClick={() => switchView('theater')}><Icon name="theater" /></button>
+          <button type="button" className="ghost-icon" aria-label="Full screen" title="Full screen"
+            onClick={() => switchView('fullscreen')}><Icon name="fullscreen" /></button>
+        </span>
+      )}
+      {onCollapse && (
+        <button type="button" className="ghost-icon np-collapse" aria-label="Collapse player" title="Collapse player"
+          onClick={() => onCollapse(true)}>
+          <Icon name="panel-collapse" />
+        </button>
+      )}
+    </div>
+  );
 
   return (
-    <div ref={panel} className="now-playing" data-sheet={sheet} data-info={withLyrics || undefined}>
-      {backdrop && <div className="np-backdrop" aria-hidden="true"><img src={backdrop} alt="" referrerPolicy="no-referrer" /></div>}
-      <div className="np-top">
-        {onCollapse && (
-          <button type="button" className="ghost-icon np-collapse" aria-label="Collapse player" title="Collapse player"
-            onClick={() => onCollapse(true)}>
-            <Icon name="panel-collapse" />
-          </button>
-        )}
-      </div>
-      {sheet === 'lyrics' && (
-        <div className="np-head">
-          <Artwork url={track?.artUrl ?? null} icon="music" />
+    <div ref={panel} className="now-playing" data-sheet={sheet} data-compact={compactPlayer || undefined}>
+      <section className="np-player" aria-label="Now playing">
+      {!videoUrl && topBar}
+      {/* Header for the folded player card; hidden by CSS until a tab opens. */}
+        <div className="np-head" aria-hidden={!compactPlayer || undefined}>
+          {/* The hero's own high-resolution image, kept mounted: it is already loaded and
+              decoded when the cover flies into this spot, so it doesn't blank or blur. */}
+          <span className="art np-head-art"><TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} /></span>
           <span className="title-stack">
             <span className="row-title">{albumLink && track
               ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
               : track?.title ?? 'No track'}</span>
-            <span className="row-subtitle">{track ? <ArtistNames text={track.artist} links={track.artists} /> : ''}</span>
+            <span className="row-subtitle">{track ? <ArtistNames text={artistOnly(track.artist)} links={track.artists} /> : ''}</span>
           </span>
-          {loaded && !expanded && (
-            <span className="np-head-views">
-              <button type="button" className="ghost-icon" aria-label="Theater view" title="Theater view"
-                onClick={() => switchView('theater')}><Icon name="theater" /></button>
-              <button type="button" className="ghost-icon" aria-label="Full screen" title="Full screen"
-                onClick={() => switchView('fullscreen')}><Icon name="fullscreen" /></button>
-            </span>
-          )}
+          {actions}
         </div>
-      )}
       <div ref={hero} className="np-hero" data-video={videoUrl ? true : undefined}
         data-picture={heroPicture ? true : undefined}
         data-controls={inlineVideoControlsVisible ? 'visible' : undefined}
@@ -347,18 +430,11 @@ export function NowPlaying({
         onMouseEnter={wakeHero} onMouseMove={wakeHero} onMouseLeave={leaveHero}
         onDoubleClick={() => { if (loaded && !expanded) switchView('theater'); }}>
         <TrackArtwork url={track?.artUrl ?? null} title={track?.title ?? null} />
+        {videoUrl && topBar}
         <div ref={heroPoster} className="video-poster" aria-hidden="true" />
         {videoUrl && currentTime && !expanded && (
-          <MusicVideo url={videoUrl} currentTime={currentTime} playing={state === 'playing'}
+          <MusicVideo url={videoUrl} currentTime={currentTime} playing={state === 'playing'} rate={playbackRate}
             onReady={heroReady} onFailed={onVideoFailed} />
-        )}
-        {loaded && !expanded && (
-          <div className="np-video-actions">
-            <button type="button" className="ghost-icon np-video-btn" aria-label="Theater view" title="Theater view"
-              onClick={() => switchView('theater')}><Icon name="theater" /></button>
-            <button type="button" className="ghost-icon np-video-btn" aria-label="Full screen video" title="Full screen"
-              onClick={() => switchView('fullscreen')}><Icon name="fullscreen" /></button>
-          </div>
         )}
         {!expanded && (videoPending || (videoUrl !== null && !heroPicture)) && (
           <span className="video-progress" role="status"
@@ -368,10 +444,13 @@ export function NowPlaying({
       </div>
       <div className="np-body">
         <div className="np-meta">
-          <h2>{albumLink && track
-            ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
-            : track?.title ?? 'No track'}</h2>
-          <p>{track ? <ArtistNames text={track.artist} links={track.artists} /> : '—'}</p>
+          <div className="np-meta-text">
+            <h2>{albumLink && track
+              ? <button type="button" className="title-link" title={`Go to ${albumLink.title}`} onClick={() => music.open(albumLink)}>{track.title}</button>
+              : track?.title ?? 'No track'}</h2>
+            <p>{track ? <ArtistNames text={artistOnly(track.artist)} links={track.artists} /> : '—'}</p>
+          </div>
+          {actions}
         </div>
         <label className="sr-only" htmlFor="player-seek">Playback position</label>
         <input id="player-seek" className="scrubber" type="range" min={0} max={Math.max(1, durationSec)} step={0.1}
@@ -389,73 +468,87 @@ export function NowPlaying({
             style={progressStyle(volume)} aria-valuetext={`${Math.round(volume * 100)}%`}
             onChange={(event) => onVolume(Number(event.target.value))} />
           <Icon name="volume-high" />
-          {onPlaybackSpeed && (
-            <SpeedControl 
-              currentSpeed={playbackSpeed} 
-              onSpeedChange={onPlaybackSpeed}
-            />
-          )}
+          {onVideoMode && (videoUnavailable
+            ? <button type="button" className="ghost-icon np-video-toggle" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
+            : <button type="button" className="ghost-icon np-video-toggle" aria-label={videoMode ? 'Show artwork' : 'Show music video'}
+              aria-pressed={videoMode} title={videoMode ? 'Show artwork' : 'Music video'} disabled={!loaded}
+              onClick={() => onVideoMode(!videoMode)}><Icon name={videoMode ? 'music' : 'video'} /></button>)}
         </div>
         {error && <p className="playback-error" role="alert">{error.message}</p>}
-        {onSheet && (
-          <div className="np-tools" role="group" aria-label="Player panels">
-            {onVideoMode && (videoUnavailable
-              ? <button type="button" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
-              : <button type="button" aria-label={videoMode ? 'Show artwork' : 'Show music video'} aria-pressed={videoMode}
-                title={videoMode ? 'Show artwork' : 'Music video'} disabled={!loaded}
-                onClick={() => onVideoMode(!videoMode)}><Icon name={videoMode ? 'music' : 'video'} /></button>)}
-            <button type="button" aria-label="Lyrics" title={lyricsBlocked ? 'Lyrics are off during music videos' : 'Lyrics'}
-              aria-pressed={sheet === 'lyrics'} disabled={!loaded || lyricsBlocked}
-              onClick={toggleLyrics}><Icon name="lyrics" /></button>
-            <button type="button" aria-label="Queue" title="Queue" aria-pressed={queueShown}
-              onClick={() => toggleUnder('queue')}><Icon name="queue" /></button>
-            <button type="button" aria-label="About this song" title="About" aria-pressed={aboutShown} disabled={!loaded}
-              onClick={() => toggleUnder('about')}><Icon name="info" /></button>
+      </div>
+      </section>
+      {onSheet && (
+        <section className="np-context" data-open={sheet !== 'none' || undefined} aria-label="Queue, lyrics and info">
+          <div className="np-tabs" role="tablist" aria-label="Player panels">
+            {TABS.map((tab) => {
+              const disabled = tab.value === 'lyrics' ? !loaded || lyricsBlocked : tab.value === 'about' ? !loaded : false;
+              const selected = sheet === tab.value;
+              // The open tab closes the panel: pointing at it swaps its icon for a down arrow.
+              return (
+                <button key={tab.value} type="button" role="tab" aria-selected={selected}
+                  aria-controls="np-context-body" disabled={disabled}
+                  title={tab.value === 'lyrics' && lyricsBlocked ? 'Lyrics are off during music videos' : selected ? `Hide ${tab.label}` : undefined}
+                  onClick={() => openTab(tab.value)}>
+                  <span className="np-tab-icon"><Icon name={tab.icon} />{selected && <Icon name="chevron-down" />}</span>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
-        )}
-      </div>
-      <div className="np-queue" hidden={!queueShown}>
-        {queue.length === 0 ? <p className="view-status">Queue empty</p> : (
-          <>
-            {queue[index] && (
-              <section className="queue-section" aria-label="Now playing">
-                <h2 className="queue-heading">Now playing</h2>
-                <ol className="queue-list">{queueRow(queue[index], index)}</ol>
-              </section>
-            )}
-            <section className="queue-section" aria-label="Up next">
-              <div className="np-queue-header">
-                <h2 className="queue-heading">Up next</h2>
-                {queue.length - index - 1 > 0 && <span className="summary-meta">{queue.length - index - 1}</span>}
+          {shownSheet.value && (
+            <div id="np-context-body" className="np-context-body" role="tabpanel" data-view={shownSheet.value}
+              data-leaving={shownSheet.leaving || undefined}>
+              <div key={shownSheet.value} className="np-view">
+              {shownSheet.value === 'queue' && (
+                <div className="np-queue">
+                  {queue.length === 0 ? <p className="view-status">Queue empty</p> : (
+                    <>
+                      <section className="queue-section" aria-label="Up next">
+                        <div className="np-queue-header">
+                          <h2 className="queue-heading">Up Next
+                            {queue.length - index - 1 > 0 && <span className="summary-meta">{queue.length - index - 1}</span>}</h2>
+                          {queue.length - index - 1 > 0 && onClearQueue && (
+                            <button type="button" className="queue-clear" onClick={onClearQueue}>Clear</button>
+                          )}
+                        </div>
+                        {index + 1 < queue.length
+                          ? <ol className="queue-list">{queue.slice(index + 1).map((item, offset) => queueRow(item, index + 1 + offset))}</ol>
+                          : <p className="queue-empty">Nothing after this song</p>}
+                      </section>
+                      {index > 0 && (
+                        <details className="queue-section queue-played">
+                          <summary className="queue-heading">Played <span className="summary-meta">{index}</span></summary>
+                          <ol className="queue-list">{queue.slice(0, index).map((item, position) => queueRow(item, position))}</ol>
+                        </details>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              {shownSheet.value === 'lyrics' && (
+                <div className="np-lyrics">
+                  <LyricsView state={lyrics} currentTime={lyricTime} onSeek={lyricSeek} variant="panel" />
+                </div>
+              )}
+              {shownSheet.value === 'about' && (
+                <div className="np-about">
+                  <SongAbout song={current} lyrics={lyrics} />
+                </div>
+              )}
               </div>
-              {index + 1 < queue.length
-                ? <ol className="queue-list">{queue.slice(index + 1).map((item, offset) => queueRow(item, index + 1 + offset))}</ol>
-                : <p className="queue-empty">Nothing after this song</p>}
-            </section>
-            {index > 0 && (
-              <details className="queue-section queue-played">
-                <summary className="queue-heading">Played <span className="summary-meta">{index}</span></summary>
-                <ol className="queue-list">{queue.slice(0, index).map((item, position) => queueRow(item, position))}</ol>
-              </details>
-            )}
-          </>
-        )}
-      </div>
-      <div ref={lyricsBox} className="np-lyrics" hidden={sheet !== 'lyrics'}
-        style={withLyrics ? { height: under.height, flex: 'none' } : undefined}>
-        {sheet === 'lyrics' && <LyricsView state={lyrics} currentTime={currentTime} onSeek={onSeek} variant="panel" />}
-      </div>
-      <div className="np-about" hidden={!aboutShown}>
-        {aboutShown && <SongAbout song={current} next={queue[index + 1] ?? null} nextIndex={index + 1}
-          lyrics={lyrics} onJump={onJump} />}
-      </div>
+            </div>
+          )}
+        </section>
+      )}
       {theater.value && currentTime && createPortal(
         <VideoTheater mode={theater.value} leaving={theater.leaving} url={videoUrl} loading={videoPending}
-          lyrics={lyrics} gradient={gradient} albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
+          lyrics={lyrics} lyricTime={lyricTime ?? currentTime} onLyricSeek={lyricSeek}
+          like={likeButton} options={options('ghost-icon')} rate={playbackRate}
+          albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
           videoMode={videoMode} onVideoMode={onVideoMode} videoUnavailable={videoUnavailable}
           artUrl={track?.artUrl ?? null} takeOrigin={takeOrigin} landing={landing} onHandBack={handBack}
           currentTime={currentTime} onReady={onVideoReady} onFailed={onVideoFailed}
-          playing={state === 'playing'} title={track?.title ?? ''} artist={track?.artist ?? null}
+          playing={state === 'playing'} title={track?.title ?? ''} artist={artistOnly(track?.artist ?? null)}
           artists={track?.artists} transport={transport} onTogglePlay={onTogglePlay}
           positionSec={positionSec} durationSec={durationSec} seekable={loaded && durationSec > 0 && state !== 'loading'}
           onSeek={onSeek} volume={volume} onVolume={onVolume}
@@ -474,7 +567,7 @@ export function NowPlaying({
  *   Minimize / Maximize / Close controls on hover alongside the bottom media bar.
  */
 function VideoTheater({
-  mode, leaving, url, loading, lyrics, gradient, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
+  mode, leaving, url, loading, lyrics, lyricTime, onLyricSeek, like, options, rate, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
   currentTime, onReady, onFailed, playing, title, artist, artists, transport, onTogglePlay,
   positionSec, durationSec, seekable, onSeek, volume, onVolume, onSwitchMode, onClose,
 }: {
@@ -491,8 +584,13 @@ function VideoTheater({
   landing: () => VideoOrigin | null;
   /** Shown beside the cover when there is no video picture. */
   lyrics: LyricsState;
-  /** Cover colors for the song view's moving background. */
-  gradient: readonly string[];
+  /** The audio clock shifted by the song's lyric timing fix, and seeking that undoes it. */
+  lyricTime: () => number;
+  onLyricSeek: (seconds: number) => void;
+  like: ReactNode;
+  /** The "…" menu: speed and lyrics timing. */
+  options: ReactNode;
+  rate: number;
   albumLink: MusicItem | null;
   onOpenAlbum: (item: MusicItem) => void;
   videoMode: boolean;
@@ -535,7 +633,6 @@ function VideoTheater({
   const lyricText = lyrics.status === 'ready' && !lyrics.lyrics.instrumental && lyrics.lyrics.lines.some((line) => line.text.trim());
   // Cover on the left with lyrics on the right; centered when the song has none.
   const songLayout = lyrics.status === 'loading' || lyricText ? 'split' : 'center';
-  const gradientStyle = Object.fromEntries(gradient.map((color, index) => [`--g${index + 1}`, color])) as CSSProperties;
 
   // Grow out of the side panel on open, shrink back into it on close.
   useLayoutEffect(() => {
@@ -643,6 +740,28 @@ function VideoTheater({
     }
   };
 
+  /**
+   * In theater with a picture, the overlay answers to the picture itself: the pointer has
+   * to be over the video (or the control bar drawn on it), not the empty stage around it.
+   */
+  const overPicture = (x: number, y: number) => {
+    const root = stage.current;
+    if (!root || mode !== 'theater' || !pictureReady) return true;
+    const picture = root.querySelector('video.music-video, .video-poster-frame');
+    const bars = [...root.querySelectorAll('.vt-controls')]
+      .filter((element) => getComputedStyle(element).opacity !== '0');
+    return [picture, ...bars].some((element) => {
+      if (!element) return false;
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+  };
+  const track = (event: { clientX: number; clientY: number }) => {
+    if (overPicture(event.clientX, event.clientY)) { setPointerInside(true); wake(); return; }
+    window.clearTimeout(timer.current);
+    setPointerInside(false);
+    setIdle(false);
+  };
   const controlsHidden = (!pointerInside || (idle && playing)) && !keyboardNav;
   const showWindowChrome = mode === 'fullscreen' && customWindowControls();
 
@@ -671,25 +790,31 @@ function VideoTheater({
         if ((event.target === event.currentTarget || event.target === scrim.current) && mode === 'theater') onClose();
       }}>
       <div ref={scrim} className="vt-scrim" aria-hidden="true" />
-      <div ref={stage} className="vt-stage"
-        onMouseEnter={() => { setPointerInside(true); wake(); }}
-        onMouseMove={() => { setKeyboardNav(false); setPointerInside(true); wake(); }}
+      <div ref={stage} className="vt-stage" data-picture={pictureReady || undefined} data-immersive={!pictureReady || undefined}
+        onMouseEnter={(event) => track(event)}
+        onMouseMove={(event) => { setKeyboardNav(false); track(event); }}
         onMouseLeave={() => { window.clearTimeout(timer.current); setPointerInside(false); setIdle(false); }}
         onDoubleClick={(event) => {
           if ((event.target as HTMLElement).closest('button, input')) return;
           onSwitchMode(mode === 'fullscreen' ? 'theater' : 'fullscreen');
         }}>
-        <div className="vt-song" data-hidden={pictureReady ? true : undefined} style={gradientStyle} aria-hidden="true">
-          <span /><span /><span />
-        </div>
+        <AmbientBackground className="vt-song" hidden={pictureReady} />
         <div ref={poster} className="video-poster" aria-hidden="true" />
         <div className="vt-cover" data-layout={songLayout} data-hidden={pictureReady ? true : undefined}>
           <TrackArtwork url={artUrl} title={title} />
         </div>
-        {!pictureReady && songLayout === 'split' && (
-          <div className="vt-lyrics"><LyricsView state={lyrics} currentTime={currentTime} onSeek={onSeek} variant="theater" /></div>
+        {!pictureReady && (
+          <div className="vt-caption" data-layout={songLayout}>
+            <h2>{title}</h2>
+            {artist && <p>{artist.split(' • ')[0]}</p>}
+          </div>
         )}
-        {url && <MusicVideo url={url} currentTime={currentTime} playing={playing} onReady={ready} onFailed={onFailed} />}
+        {!pictureReady && songLayout === 'split' && (
+          <div className="vt-lyrics">
+            <LyricsView state={lyrics} currentTime={lyricTime} onSeek={onLyricSeek} variant="theater" />
+          </div>
+        )}
+        {url && <MusicVideo url={url} currentTime={currentTime} playing={playing} rate={rate} onReady={ready} onFailed={onFailed} />}
         {(loading || (url !== null && !pictureReady)) && (
           <span className="video-progress vt-progress" role="status" aria-label="Loading music video" />
         )}
@@ -721,6 +846,7 @@ function VideoTheater({
             <span className="vt-time">{formatTime(durationSec)}</span>
           </div>
           <div className="vt-bar">
+            <div className="vt-left">
             <div className="vt-meta" onClick={(event) => {
               if ((event.target as HTMLElement).closest('.inline-link')) onClose();
             }}>
@@ -728,6 +854,8 @@ function VideoTheater({
                 ? <button type="button" className="inline-link title-link" title={`Go to ${albumLink.title}`} onClick={() => onOpenAlbum(albumLink)}>{title}</button>
                 : title}</h2>
               {artist && <p><ArtistNames text={artist} links={artists} /></p>}
+            </div>
+            <span className="np-actions">{like}{options}</span>
             </div>
             <div className="vt-transport">{transport}</div>
             <div className="vt-right">

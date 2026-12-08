@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Diagnostics } from './Diagnostics';
 import { SourcePanel } from './SmokePanels';
 import { SelectMenu, Status } from './media';
+import { AppShell } from './AppShell';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -52,11 +53,11 @@ it('keeps diagnostics out of the listening surface and closes on Escape with foc
 it('renders custom dropdown menus and layout-matched loading skeletons', async () => {
   const onChange = vi.fn();
   await act(async () => root.render(
-    <>
+    <AppShell player={null}>
       <SelectMenu label="Sort" value="recent" onChange={onChange}
         options={[{ value: 'recent', label: 'Recently added' }, { value: 'name', label: 'Name' }]} />
       <Status busy skeleton="cards" />
-    </>,
+    </AppShell>,
   ));
   expect(container.querySelector('select')).toBeNull();
   expect(container.querySelector('[role="status"]')?.textContent).toContain('Loading…');
@@ -64,6 +65,7 @@ it('renders custom dropdown menus and layout-matched loading skeletons', async (
 
   const trigger = container.querySelector<HTMLButtonElement>('.select-trigger')!;
   await act(async () => { trigger.click(); });
+  expect(container.querySelector('.product-shell .dropdown-menu')).not.toBeNull();
   const options = document.body.querySelectorAll<HTMLButtonElement>('[role="option"]');
   expect(options.length).toBe(2);
   await act(async () => { options[1].click(); });

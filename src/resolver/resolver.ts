@@ -11,20 +11,29 @@
  * Page → Rust: one navigation to `https://malice-resolver.invalid/?d=<json>`, which Rust
  * intercepts and cancels. Rust validates everything it receives.
  */
-import { Innertube, Platform, type Types } from 'youtubei.js/web';
+import { Constants, Innertube, Platform, type Types } from 'youtubei.js/web';
 import { BotGuardClient } from 'bgutils-js/botguard';
 import { WebPoMinter } from 'bgutils-js/webpo';
 import { buildURL, getHeaders } from 'bgutils-js/utils';
 import type { WebPoSignalOutput } from 'bgutils-js/shared-types';
 
 const REQUEST_KEY = 'O43z0dpjhgX20SCx4KAo';
-const CLIENTS = ['IOS', 'ANDROID_VR', 'TV', 'WEB_EMBEDDED', 'MWEB', 'YTMUSIC', 'WEB'] as const;
+// visionOS first: plain URLs, no JS challenge, and they stream with our range downloads.
+const CLIENTS = ['VISIONOS', 'IOS', 'ANDROID_VR', 'TV', 'WEB_EMBEDDED', 'MWEB', 'YTMUSIC', 'WEB'] as const;
+
+/**
+ * The PO token minted here is a web (BotGuard) token. App clients must not carry it: an iOS
+ * URL stamped with it answered 403 after the first megabyte on macOS. Web clients need it.
+ */
+function usesWebToken(client: string): boolean {
+  return client.startsWith('WEB') || client === 'MWEB' || client === 'YTMUSIC';
+}
 const RESULT_URL = 'https://malice-resolver.invalid/';
 /** Re-run BotGuard a bit before the integrity token's stated lifetime runs out. */
 const SAFETY_MS = 5 * 60 * 1000;
 
 type Result =
-  | { no: number; ok: true; url: string; mime: string; size: number | null; ua: string; client: string; height?: number }
+  | { no: number; ok: true; url: string; mime: string; size: number | null; ua: string; client: string; height?: number; duration?: number }
   | { no: number; ok: false; error: string };
 
 interface Ready {
@@ -113,7 +122,9 @@ async function probe(videoId: string): Promise<{ client: string; url?: string; e
   const out = [];
   for (const client of CLIENTS) {
     try {
-      const info = await yt.getBasicInfo(videoId, { client, po_token: poToken });
+      const token = usesWebToken(client) ? poToken : undefined;
+      player.po_token = token;
+      const info = await yt.getBasicInfo(videoId, token ? { client, po_token: token } : { client });
       const format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'any' });
       out.push({ client, url: await format.decipher(player) });
     } catch (error) {
@@ -122,6 +133,17 @@ async function probe(videoId: string): Promise<{ client: string; url?: string; e
   }
   return out;
 }
+
+/**
+ * googlevideo checks that a URL is fetched by the client it was issued to. The webview's
+ * own user agent made iOS-client URLs answer 403 after the first chunk (seen on macOS).
+ */
+function userAgentFor(client: string): string {
+  const known = (Constants.CLIENTS as Record<string, { USER_AGENT?: string } | undefined>)[client]?.USER_AGENT;
+  return client.startsWith('WEB') || client === 'MWEB' || client === 'YTMUSIC' || !known ? navigator.userAgent : known;
+}
+
+const MAC = typeof navigator !== 'undefined' && /Mac/u.test(navigator.userAgent);
 
 function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
   const all = [
@@ -133,6 +155,9 @@ function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
     const h = f.height ?? 0;
     if (h <= 0 || h > 1440) return false;
     const mime = f.mime_type ?? '';
+    // WKWebView: H.264 MP4 only (YouTube's tops out at 1080p). Progressive VP9 WebM there
+    // showed black frames and froze on seeks. WebView2 takes VP9 for 1440p.
+    if (MAC) return h <= 1080 && mime.startsWith('video/mp4') && mime.includes('avc1');
     return (mime.startsWith('video/mp4') && mime.includes('avc1'))
       || (mime.startsWith('video/webm') && /vp0?9/u.test(mime));
   });
@@ -150,22 +175,40 @@ function pickVideoFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
   return compatible[0] ?? null;
 }
 
+/**
+ * AAC-LC (`mp4a.40.2`) first. HE-AAC (itag 139, `mp4a.40.5`) signals SBR implicitly, and
+ * WebKit then reports twice the real duration and plays on past the end.
+ */
+function pickAudioFormat(info: Awaited<ReturnType<Innertube['getBasicInfo']>>) {
+  const audio = (info.streaming_data?.adaptive_formats ?? []).filter((f) => f.has_audio && !f.has_video
+    && !f.is_type_otf && !(f.drm_families && f.drm_families.length > 0));
+  const lc = audio.filter((f) => (f.mime_type ?? '').startsWith('audio/mp4') && (f.mime_type ?? '').includes('mp4a.40.2'))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+  if (lc[0]) return lc[0];
+  const notHe = audio.filter((f) => !(f.mime_type ?? '').includes('mp4a.40.5'))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+  if (notHe[0]) return notHe[0];
+  return info.chooseFormat({ type: 'audio', quality: 'best', format: 'any' });
+}
+
 async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'audio'): Promise<Result> {
   if (!/^[\w-]{11}$/u.test(videoId)) return { no, ok: false, error: 'invalid video id' };
   const { yt, minter } = await session();
-  // On the web, YouTube binds a fresh token to each video it plays.
-  const poToken = await minter.mintAsWebsafeString(videoId);
   const player = yt.session.player;
   if (!player) throw new Error('player unavailable');
-  // Stamped onto the URL as `pot` by the decipher step.
-  player.po_token = poToken;
+  // On the web, YouTube binds a fresh token to each video it plays. Only web clients use
+  // it, so it is minted when the first one is reached (it is stamped onto URLs as `pot`).
+  let poToken: string | null = null;
+  const webToken = async () => (poToken ??= await minter.mintAsWebsafeString(videoId));
   // Clients differ in which still answer with plain (non-SABR) URLs; take the first that does.
   let lastError: unknown = null;
   let fallbackVideo: Result | null = null;
   let fallbackHeight = 0;
   for (const client of CLIENTS) {
     try {
-      const info = await yt.getBasicInfo(videoId, { client, po_token: poToken });
+      const token = usesWebToken(client) ? await webToken() : undefined;
+      player.po_token = token;
+      const info = await yt.getBasicInfo(videoId, token ? { client, po_token: token } : { client });
       if (mode === 'video') {
         const format = pickVideoFormat(info);
         if (!format) throw new Error('no compatible video format');
@@ -174,28 +217,25 @@ async function resolve(no: number, videoId: string, mode: 'audio' | 'video' = 'a
         const candidate: Result = {
           no, ok: true, url, mime: format.mime_type, client, height: format.height ?? 0,
           size: format.content_length ? Number(format.content_length) : null,
-          ua: navigator.userAgent,
+          ua: userAgentFor(client),
         };
         const height = format.height ?? 0;
-        if (height >= 1080) return candidate;
+        if (height >= 1000) return candidate; // 1920×1038 crops are full HD
         if (height > fallbackHeight) {
           fallbackVideo = candidate;
           fallbackHeight = height;
         }
         continue;
       }
-      let format;
-      try {
-        format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'mp4' });
-      } catch {
-        format = info.chooseFormat({ type: 'audio', quality: 'best', format: 'any' });
-      }
+      const format = pickAudioFormat(info);
       const url = await format.decipher(player);
       if (!url) throw new Error('empty URL');
+      const duration = info.basic_info.duration;
       return {
         no, ok: true, url, mime: format.mime_type, client,
+        duration: typeof duration === 'number' && duration > 0 ? duration : undefined,
         size: format.content_length ? Number(format.content_length) : null,
-        ua: navigator.userAgent,
+        ua: userAgentFor(client),
       };
     } catch (error) {
       lastError = error;
