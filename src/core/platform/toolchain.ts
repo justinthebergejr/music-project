@@ -1,5 +1,6 @@
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { invoke } from './bridge';
+import { listen } from './bridge';
+import type { UnlistenFn } from '@tauri-apps/api/event';
 
 export type ToolchainPhase = 'checking' | 'downloading' | 'ready' | 'error';
 

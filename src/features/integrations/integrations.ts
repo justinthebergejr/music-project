@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../core/platform/bridge';
 
 export interface LastfmStatus { hasKeys: boolean; user: string | null }
 

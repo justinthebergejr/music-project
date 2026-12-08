@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './bridge';
 import { forgetResolvedSources, retainResolvedSources } from './media';
 
 /** One visible place for the policy; Rust receives the value instead of hardcoding it. */

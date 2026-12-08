@@ -5,7 +5,11 @@ import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
+// `--mode web`: the browser build for malice-server. In dev, the server's API and media
+// are proxied so `npm run dev:web` works beside `npm run server`.
+const backend = process.env.MALICE_SERVER || "http://127.0.0.1:8787";
+
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
@@ -26,7 +30,8 @@ export default defineConfig(() => ({
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/src-tauri/**", "**/server/**"],
     },
+    proxy: mode === "web" ? { "/api": backend, "/m": backend } : undefined,
   },
 }));

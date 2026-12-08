@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { musicTrack } from '../music/types';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, isTauri: () => true }));
 import { artistMusic, browseMusic, homeMusic, searchMusic } from './music';
 
 const song = {

@@ -2727,3 +2727,16 @@ h1, h2, h3, p { margin: 0; }
 .product-shell[data-layout='compact'] { padding-top: env(safe-area-inset-top); padding-left: max(var(--gap), env(safe-area-inset-left)); padding-right: max(var(--gap), env(safe-area-inset-right)); }
 .product-shell[data-layout='compact'] .player-panel { padding-top: max(var(--gap), env(safe-area-inset-top)); padding-bottom: max(var(--gap), env(safe-area-inset-bottom)); }
 .setup { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+
+/* Web sign-in: the google.com/device code. */
+.dialog .device-lead { margin: 0; color: var(--muted); line-height: 1.45; }
+.dialog .device-code {
+  display: block; width: 100%; margin: 14px 0 6px; padding: 14px 10px;
+  border: 1px dashed var(--hairline-strong, rgba(255, 255, 255, 0.22)); border-radius: 14px;
+  background: transparent; color: var(--text);
+  font: 700 30px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.14em; text-align: center;
+  cursor: copy;
+}
+.dialog .device-code:hover { border-color: var(--accent); }
+.dialog .device-hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.dialog .device-open { display: inline-flex; align-items: center; text-decoration: none; border-radius: 8px; padding: 6px 10px; font-weight: 600; }

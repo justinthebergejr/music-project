@@ -10,7 +10,7 @@ import { cacheEvict } from './core/platform/cache';
 import { browseMusic } from './core/platform/music';
 import { copyText, musicUrl, openExternal } from './core/platform/links';
 import type { ToolchainStatus } from './core/platform/toolchain';
-import { isTauri } from './core/platform/runtime';
+import { hasBackend, isTauri, isWeb } from './core/platform/runtime';
 import { musicTrack, type MusicItem } from './core/music/types';
 import type { Track } from './core/library/types';
 import { addToPlaylist, createPlaylist } from './core/platform/accountActions';
@@ -44,6 +44,7 @@ import { CollectionPage } from './views/pages/CollectionPage';
 import { SettingsPage } from './views/pages/SettingsPage';
 import { Setup } from './views/Setup';
 import { AddToPlaylist, PlaylistForm } from './views/PlaylistDialogs';
+import { DeviceSignIn } from './views/DeviceSignIn';
 import type { MenuEntry } from './views/ContextMenu';
 import { useSettings } from './features/settings/useSettings';
 import { getSettings, updateSettings } from './core/settings/settings';
@@ -96,7 +97,10 @@ export default function App() {
     | null>(null);
   const nav = useNavigation();
   const { route, go } = nav;
-  const native = isTauri();
+  // `native`: a backend to browse, stream and sign in with (desktop app or web server).
+  // `desktop`: things only the desktop app can do (local files, Discord, its version).
+  const native = hasBackend();
+  const desktop = isTauri();
   const account = useYouTubeAccount(native);
   const connected = account.phase === 'connected';
   const library = useAccountLibrary(connected);
@@ -159,7 +163,7 @@ export default function App() {
     root.wordFill = settings.wordHighlight ? 'on' : 'off';
   }, [settings.lyricsSize, settings.wordHighlight]);
   const [appVersion, setAppVersion] = useState<string | null>(null);
-  useEffect(() => { if (native) getVersion().then(setAppVersion, () => undefined); }, [native]);
+  useEffect(() => { if (desktop) getVersion().then(setAppVersion, () => undefined); }, [desktop]);
   // The stream URL alone is no promise of a picture. Only switch to the video's own audio
   // once a frame has decoded, so a stalled video never leaves its sound over black.
   const [videoShown, setVideoShown] = useState<string | null>(null);
@@ -217,9 +221,9 @@ export default function App() {
   useEffect(() => {
     setCheck('graph', 'pass', `${engine.ctx.state} · ${engine.ctx.sampleRate} Hz`);
     setEnv(
-      `${native ? (navigator.userAgent.includes('Mac') ? 'WKWebView' : 'WebView2') : 'Browser preview'} · ${engine.ctx.sampleRate / 1000} kHz`,
+      `${desktop ? (navigator.userAgent.includes('Mac') ? 'WKWebView' : 'WebView2') : isWeb() ? 'Web' : 'Browser preview'} · ${engine.ctx.sampleRate / 1000} kHz`,
     );
-  }, [engine, native, setCheck]);
+  }, [engine, desktop, setCheck]);
 
   // The visualizer lives in Settings. Its canvas mounts and unmounts with that page, so
   // the visualizer (and its own animation loop) is created and disposed with it.
@@ -323,7 +327,7 @@ export default function App() {
   }, [native, settings.autoplay, lastInQueue, snapshot.repeat, snapshot.state, radioSeed, player]);
 
   useIntegrations({
-    native, song, playing: snapshot.state === 'playing', positionSec: snapshot.positionSec, durationSec: snapshot.durationSec,
+    native: desktop, song, playing: snapshot.state === 'playing', positionSec: snapshot.positionSec, durationSec: snapshot.durationSec,
     discord: settings.discordRpc, discordAppId: settings.discordAppId, lastfm: settings.lastfm,
   });
 
@@ -657,7 +661,7 @@ export default function App() {
           visualizer={<VisualizerPanel canvasRef={attachCanvas} peak={snapshot.state === 'playing' ? peak : 0} />}
           equalizer={<EqPanel gains={eq} onChange={updateBand} />}
           source={<SourcePanel url={url} onUrlChange={setUrl} onResolve={() => void resolveYouTube(url)}
-            onOpenLocal={() => void openLocal()} busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={native} />}
+            onOpenLocal={() => void openLocal()} busy={busy} toolchainReady={toolchain?.phase === 'ready'} nativeAvailable={native} localFiles={desktop} />}
           diagnostics={
             <Diagnostics environment={env} toolchain={toolchain} activity={busy ?? sourceError}
               onRecheck={recheck} nativeAvailable={native}>
@@ -683,8 +687,11 @@ export default function App() {
 
   if (!settings.setupDone) {
     return (
-      <Setup settings={settings} onChange={changeSettings} palette={palette} account={account} nativeAvailable={native}
-        onConnect={() => void account.connect()} onDone={() => changeSettings({ setupDone: true })} />
+      <>
+        <Setup settings={settings} onChange={changeSettings} palette={palette} account={account} nativeAvailable={native}
+          onConnect={() => void account.connect()} onDone={() => changeSettings({ setupDone: true })} />
+        {account.device && <DeviceSignIn device={account.device} onCancel={account.cancel} />}
+      </>
     );
   }
 
@@ -778,6 +785,7 @@ export default function App() {
         overlay={<>
           <ContextMenu request={menu} onClose={() => setMenu(null)} />
           {dialogs}
+          {account.device && <DeviceSignIn device={account.device} onCancel={account.cancel} />}
           <div className="notice" role="status" aria-live="polite" data-visible={notice ? true : undefined}>{notice}</div>
         </>}>
         {page}

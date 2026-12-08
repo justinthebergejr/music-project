@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './bridge';
 
 /** Signed-in YouTube Music actions. The session stays in Rust; IDs are checked on both sides. */
 

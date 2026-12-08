@@ -5,7 +5,7 @@ import { Icon } from './AppShell';
 
 /** Presentational controls: no native calls, audio ownership, or playback decisions. */
 export function SourcePanel({
-  url, onUrlChange, onResolve, onOpenLocal, busy, toolchainReady, nativeAvailable,
+  url, onUrlChange, onResolve, onOpenLocal, busy, toolchainReady, nativeAvailable, localFiles = nativeAvailable,
 }: {
   url: string;
   onUrlChange: (value: string) => void;
@@ -14,6 +14,8 @@ export function SourcePanel({
   busy: string | null;
   toolchainReady: boolean;
   nativeAvailable: boolean;
+  /** Opening a file from disk: the desktop app only. */
+  localFiles?: boolean;
 }) {
   const canResolve = !busy && toolchainReady && nativeAvailable && Boolean(url.trim());
   return (
@@ -24,7 +26,7 @@ export function SourcePanel({
       <button className="resolve-button" type="submit" disabled={!canResolve}>{busy === 'Resolving…' ? 'Resolving…' : 'Resolve'}</button>
       <span className="toolbar-divider" aria-hidden="true" />
       <button className="icon-button open-file" type="button" onClick={onOpenLocal}
-        aria-label="Open file" title="Open file" disabled={Boolean(busy) || !nativeAvailable}>
+        aria-label="Open file" title="Open file" disabled={Boolean(busy) || !localFiles}>
         <Icon name="folder" />
       </button>
     </form>
