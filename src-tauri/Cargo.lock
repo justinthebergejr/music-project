@@ -2549,6 +2549,7 @@ dependencies = [
  "getrandom 0.4.3",
  "keyring",
  "md5",
+ "png",
  "roxmltree",
  "serde",
  "serde_json",

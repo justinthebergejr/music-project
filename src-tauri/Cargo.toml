@@ -39,6 +39,7 @@ roxmltree = "0.20"
 discord-rich-presence = "1"
 # Last.fm request signatures.
 md5 = "0.7"
+png = "0.18"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

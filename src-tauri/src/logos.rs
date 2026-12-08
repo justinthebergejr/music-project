@@ -97,7 +97,61 @@ fn download(url: &str) -> Option<Vec<u8>> {
 }
 
 fn paths(dir: &Path, id: &str) -> (PathBuf, PathBuf) {
-    (dir.join(format!("{id}.png")), dir.join(format!("{id}.none")))
+    // `.v2`: trimmed logos (earlier ones kept their transparent margins).
+    (dir.join(format!("{id}.v2.png")), dir.join(format!("{id}.none")))
+}
+
+/// Cut the transparent margins off a logo. Fanart.tv logos sit centered on a fixed
+/// 800×310 canvas, so a short name would otherwise start far right of the page's text
+/// edge. Anything that isn't a PNG with an alpha channel comes back unchanged.
+pub fn trim(bytes: &[u8]) -> Vec<u8> {
+    trim_png(bytes).unwrap_or_else(|| bytes.to_vec())
+}
+
+fn trim_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buffer = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buffer).ok()?;
+    let (width, height) = (info.width as usize, info.height as usize);
+    let channels = match info.color_type {
+        png::ColorType::Rgba => 4,
+        png::ColorType::GrayscaleAlpha => 2,
+        _ => return None,
+    };
+    let stride = info.line_size;
+    let opaque = |x: usize, y: usize| buffer[y * stride + x * channels + channels - 1] > 12;
+    let (mut left, mut right, mut top, mut bottom) = (width, 0, height, 0);
+    for y in 0..height {
+        for x in 0..width {
+            if opaque(x, y) {
+                left = left.min(x); right = right.max(x);
+                top = top.min(y); bottom = bottom.max(y);
+            }
+        }
+    }
+    if left > right || top > bottom { return None; }
+    // Keep a hair of margin so anti-aliased edges and drop shadows aren't clipped.
+    let pad = 2;
+    let (left, top) = (left.saturating_sub(pad), top.saturating_sub(pad));
+    let (right, bottom) = ((right + pad).min(width - 1), (bottom + pad).min(height - 1));
+    let (w, h) = (right - left + 1, bottom - top + 1);
+    if w == width && h == height { return None; }
+    let mut cropped = Vec::with_capacity(w * h * channels);
+    for y in top..=bottom {
+        let start = y * stride + left * channels;
+        cropped.extend_from_slice(&buffer[start..start + w * channels]);
+    }
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, w as u32, h as u32);
+        encoder.set_color(info.color_type);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(&cropped).ok()?;
+    }
+    Some(out)
 }
 
 /// The artist's logo as PNG bytes, or `None` when there is none.
@@ -111,7 +165,7 @@ pub fn logo(cache_dir: &Path, artist_id: &str, name: &str) -> Result<Option<Vec<
         if fresh { return Ok(None); }
     }
     let url = musicbrainz_id(name).and_then(|mbid| fanart_logo(&mbid)).or_else(|| audiodb_logo(name));
-    let bytes = url.as_deref().and_then(download);
+    let bytes = url.as_deref().and_then(download).map(|bytes| trim(&bytes));
     let _ = std::fs::create_dir_all(&dir);
     match &bytes {
         Some(bytes) => { let _ = std::fs::write(&found, bytes); let _ = std::fs::remove_file(&missing); }
@@ -142,6 +196,29 @@ mod tests {
                             {"url": "https://assets.fanart.tv/b.png", "likes": "4", "lang": "en"}],
         });
         assert_eq!(pick_fanart(&json).as_deref(), Some("https://assets.fanart.tv/b.png"));
+    }
+
+    #[test]
+    fn trims_transparent_margins() {
+        // 6×4, opaque 2×2 block at (3,1).
+        let (w, h) = (6u32, 4u32);
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        for (x, y) in [(3, 1), (4, 1), (3, 2), (4, 2)] {
+            let i = ((y * w + x) * 4) as usize;
+            pixels[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
+        }
+        let mut png_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png_bytes, w, h);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+        }
+        let trimmed = trim(&png_bytes);
+        let decoder = png::Decoder::new(std::io::Cursor::new(trimmed));
+        let reader = decoder.read_info().unwrap();
+        // 2×2 plus up to 2 px of margin on each side, clamped to the canvas.
+        assert_eq!((reader.info().width, reader.info().height), (5, 4));
     }
 
     #[test]
