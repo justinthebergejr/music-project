@@ -106,6 +106,12 @@ impl Growing {
         self.changed.notify_all();
     }
 
+    /// Stop downloading (the listener skipped past this song): workers finish the chunk
+    /// they hold and take no more; a piped yt-dlp is killed. Readers get an error.
+    pub fn cancel(&self) {
+        self.fail();
+    }
+
     pub fn failed(&self) -> bool {
         self.state.lock().map(|s| s.failed).unwrap_or(true)
     }
@@ -385,6 +391,7 @@ pub fn start_piped(bin: &Path, info: &StreamInfo, cache_dir: &Path, video_id: &s
             let mut written = 0u64;
             let mut buffer = vec![0u8; 256 * 1024];
             let outcome = loop {
+                if growing.failed() { let _ = child.kill(); break Err("cancelled".into()); }
                 let read = match stdout.read(&mut buffer) { Ok(0) => break Ok(()), Ok(n) => n, Err(e) => break Err(e.to_string()) };
                 if written + read as u64 > total { break Err("piped stream larger than expected".into()); }
                 if let Err(e) = file.write_all(&buffer[..read]) { break Err(e.to_string()); }

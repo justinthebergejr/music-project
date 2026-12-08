@@ -34,6 +34,8 @@ interface StreamTrackResponse {
 interface ResolvedSource {
   url: string;
   path: string | null;
+  /** Still downloading as it plays: Rust may stop it if the listener skips past the song. */
+  growing?: boolean;
 }
 
 /** A resolve already performed for metadata (title/duration) is reused by playTrack. */
@@ -87,7 +89,7 @@ export async function importLocalTrack(path: string): Promise<Track> {
   return track;
 }
 
-/** Requests already on their way, so a retry, a quick skip back or a prefetch shares one. */
+/** Requests on their way, so a prefetch doesn't ask again for a song being played. */
 const pending = new Map<string, Promise<string>>();
 
 /** PlayerController's resolver. Reuses a recent resolution when one exists. */
@@ -99,11 +101,14 @@ export function sourceDuration(trackId: string): number {
 }
 
 export async function resolveTrackSource(track: Track): Promise<string> {
+  // A finished file is reused as is. A download in progress is asked for again: Rust hands
+  // back the same stream at once if it is still going, or starts it again if a skip
+  // stopped it. Asking again (rather than joining a request already on its way) also tells
+  // Rust this song is the one wanted now, so a quick skip away and back doesn't leave the
+  // first request thinking it was skipped.
   const cached = resolvedSources.get(track.id);
-  if (cached) return cached.url;
-  const inFlight = pending.get(track.id);
-  if (inFlight) return inFlight;
-  const request = resolveFresh(track).finally(() => pending.delete(track.id));
+  if (cached && !cached.growing) return cached.url;
+  const request = resolveFresh(track).finally(() => { if (pending.get(track.id) === request) pending.delete(track.id); });
   pending.set(track.id, request);
   return request;
 }
@@ -126,7 +131,9 @@ async function resolveFresh(track: Track, prefetch = false): Promise<string> {
     // back to the full yt-dlp download by itself.
     const result = await invoke<StreamTrackResponse>('stream_track', { videoId, prefetch });
     console.info(`[player] ${result.via} ready in ${result.resolveMs}ms`);
-    resolvedSources.set(track.id, { url: result.url, path: result.path ?? null });
+    resolvedSources.set(track.id, {
+      url: result.url, path: result.path ?? null, growing: result.via !== 'cache' && result.via !== 'download',
+    });
     if (result.durationSec && result.durationSec > 0) durations.set(track.id, result.durationSec);
     return result.url;
   }

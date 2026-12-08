@@ -37,6 +37,9 @@ struct AppState {
     streams: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<stream::Growing>>>>,
     /// One lookup/download per song (and per music video) at a time; see `keylock.rs`.
     jobs: std::sync::Arc<keylock::KeyLocks>,
+    /// The song the listener asked to play last (not a prefetch). Older requests still
+    /// resolving give up, and an older song's download stops, once it changes.
+    wanted_audio: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 #[derive(serde::Serialize)]
@@ -605,11 +608,29 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
     let media = state.media.clone();
     let streams = state.streams.clone();
     let jobs = state.jobs.clone();
+    let wanted = state.wanted_audio.clone();
+    if !prefetch {
+        // A new song to play: the one asked for before it is no longer wanted. Stop its
+        // download if it has one (the listener skipped past it); a lookup for it still
+        // running gives up at its next check below.
+        let previous = wanted.lock().ok().and_then(|mut w| w.replace(video_id.clone()));
+        if let Some(previous) = previous.filter(|p| *p != video_id) {
+            if let Ok(mut active) = streams.lock() {
+                if let Some(growing) = active.get(&previous).filter(|g| !g.complete()).cloned() {
+                    eprintln!("[stream] {previous} skipped, download stopped");
+                    growing.cancel();
+                    active.remove(&previous);
+                }
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || -> Result<StreamResponse, String> {
         let started = std::time::Instant::now();
+        let superseded = || !prefetch && wanted.lock().map(|w| w.as_deref() != Some(video_id.as_str())).unwrap_or(false);
         // A second request for this song waits here, then reuses the first one's result.
         let job = jobs.get(&format!("audio:{video_id}"));
         let _job = job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if superseded() { return Err("Superseded".into()); }
         let done = |url: String, path: &std::path::Path, via, duration_sec: Option<f64>| Ok(StreamResponse {
             url, path: path.to_string_lossy().into_owned(), via, resolve_ms: started.elapsed().as_millis() as u64,
             duration_sec,
@@ -648,7 +669,19 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
         let mut streamed: Result<(std::sync::Arc<stream::Growing>, &'static str), String> = Err("no stream found".into());
         // yt-dlp's answer, kept for the piped fallback if our own download is refused.
         let mut ytdlp_info: Option<stream::StreamInfo> = None;
-        while let Ok((via, found)) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        // Wait in short slices so a skip while this is still looking things up ends it.
+        let mut answers = 0;
+        while answers < 2 && std::time::Instant::now() < deadline {
+            let (via, found) = match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(answer) => answer,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if superseded() { eprintln!("[stream] {video_id} skipped while loading"); return Err("Superseded".into()); }
+                    continue;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            answers += 1;
+            if superseded() { eprintln!("[stream] {video_id} skipped while loading"); return Err("Superseded".into()); }
             if via == "stream" { if let Ok(info) = &found { ytdlp_info = Some(info.clone()); } }
             let started_stream = found.and_then(|info| {
                 let growing = stream::start(&info, &cache_dir, &video_id)?;
@@ -673,6 +706,7 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
             Err(error) => {
                 // googlevideo refused our range requests; yt-dlp's own downloader usually
                 // still gets through. Stream its output so the song starts after one chunk.
+                if superseded() { return Err("Superseded".into()); }
                 let piped = match &ytdlp_info {
                     Some(info) => stream::start_piped(&bin, info, &cache_dir, &video_id).map(|growing| {
                         growing.set_duration(info.duration);
@@ -693,6 +727,7 @@ async fn stream_track(app: tauri::AppHandle, state: State<'_, AppState>, video_i
                     eprintln!("[stream] {video_id} prefetch gave up: {error}");
                     return Err("Stream unavailable".into());
                 }
+                if superseded() { return Err("Superseded".into()); }
                 eprintln!("[stream] {video_id} falling back to full download: {error}");
                 let url = format!("https://www.youtube.com/watch?v={video_id}");
                 let resolved = sidecar::resolve_audio(&bin, &url, &cache_dir)?;
@@ -775,7 +810,7 @@ pub fn run() {
             // Use the same spelling as resolved media paths (including Windows'
             // extended path prefix), so exact eviction invalidation matches them.
             let cache_dir = cache_dir.canonicalize()?;
-            app.manage(AppState { media, cache_dir, streams: Default::default(), jobs: Default::default() });
+            app.manage(AppState { media, cache_dir, streams: Default::default(), jobs: Default::default(), wanted_audio: Default::default() });
 
             // Bring back a saved YouTube session without blocking startup.
             let handle = app.handle().clone();
