@@ -99,6 +99,8 @@ export function LyricsView({ state, currentTime, onSeek, variant, emptyLabel = '
   const scroller = useRef<HTMLDivElement>(null);
   const manualAt = useRef(0);
   const [active, setActive] = useState(-1);
+  const activeRef = useRef(-1);
+  activeRef.current = active;
   const lyrics = state.status === 'ready' ? state.lyrics : null;
   const synced = lyrics !== null && lyrics.sync !== 'none' && lyrics.lines.length > 0;
   const items = useMemo(() => (lyrics && synced ? lyricItems(lyrics.lines) : []), [lyrics, synced]);
@@ -137,6 +139,24 @@ export function LyricsView({ state, currentTime, onSeek, variant, emptyLabel = '
     if (!element) return;
     glideTo(box, element.offsetTop - box.clientHeight * FOCUS, active);
   }, [active]);
+
+  // When the box itself grows or shrinks (the panel opening or closing, a window resize),
+  // keep the sung line at the same place in it, continuously, instead of leaving it where
+  // the old size put it and gliding there on the next line.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || typeof ResizeObserver !== 'function') return;
+    let last = box.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (box.clientHeight === last) return;
+      last = box.clientHeight;
+      if (activeRef.current < 0 || Date.now() - manualAt.current < MANUAL_SCROLL_MS) return;
+      const element = box.querySelector<HTMLElement>(`[data-item="${activeRef.current}"]`);
+      if (element) box.scrollTop = Math.max(0, element.offsetTop - box.clientHeight * FOCUS);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [state.status]);
 
   if (state.status === 'loading' || state.status === 'idle') {
     return (

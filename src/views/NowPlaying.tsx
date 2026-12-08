@@ -234,9 +234,8 @@ export function NowPlaying({
     const animations: Animation[] = [];
     fold.current.animations = animations;
     const timing = { duration: FOLD_MS, easing: FOLD_EASING };
-    // Keep the frame cheap: only the two card boxes change size each frame. The open view
-    // holds its open height, pinned just above the tab bar (the card's moving top edge
-    // uncovering or covering it), instead of re-laying out every row.
+    // The open view stays in the flow, anchored to the card's top so it travels with the
+    // moving edge like a sheet; resizing its scroll box doesn't re-lay out the rows.
     const view = context.querySelector<HTMLElement>('.np-context-body');
     const heroBox = hero.current;
     const release = () => {
@@ -248,14 +247,10 @@ export function NowPlaying({
     // takes no room (it is only still mounted to fade out).
     if (view && !sheetOpen) { view.style.height = '0px'; view.style.flex = 'none'; }
     const playerTo = player.getBoundingClientRect().height;
-    const viewHeight = sheetOpen ? view?.getBoundingClientRect().height ?? 0 : from.view;
     // The cover is centered by auto margins in the tall card; while the card's height
     // glides that centre would drift and land with a drop. Hold its final margin instead.
     if (heroBox && heroBox.offsetParent) heroBox.style.marginTop = getComputedStyle(heroBox).marginTop;
-    const tabs = context.querySelector<HTMLElement>('.np-tabs');
-    const tabsRoom = tabs ? tabs.offsetHeight + parseFloat(getComputedStyle(tabs).marginTop) + parseFloat(getComputedStyle(tabs).marginBottom) : 0;
-    context.style.setProperty('--fold-tabs', `${tabsRoom}px`);
-    if (view && viewHeight > 0) { view.style.height = `${viewHeight}px`; view.style.flex = 'none'; }
+    if (view) { view.style.height = ''; view.style.flex = ''; }
     root.dataset.folding = '';
     const glide = player.animate([{ flex: `0 0 ${from.player}px` }, { flex: `0 0 ${playerTo}px` }], timing);
     animations.push(glide, context.animate([{ flex: '1 1 0' }, { flex: '1 1 0' }], timing));
