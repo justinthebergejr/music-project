@@ -47,6 +47,10 @@ export class PlayerController {
   private queue: Track[] = [];
   private index = -1;
   private shuffleOn = false;
+  /** The queue's order before shuffle reordered it, to put back when shuffle turns off. */
+  private unshuffled: Track[] | null = null;
+  /** When Previous last restarted a song, so a second press goes back a song. */
+  private restartedAt = 0;
   private repeatMode: RepeatMode = 'off';
   private position = 0;
   private duration = 0;
@@ -146,6 +150,15 @@ export class PlayerController {
   /** Start a particular occurrence; repeated tracks keep their place in collections. */
   async playQueue(queue: Track[], index = 0): Promise<void> {
     if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
+    if (this.shuffleOn && queue.length > 1) {
+      // Shuffle fixes one order up front: the chosen song first, the rest shuffled once.
+      // Next and Previous then walk that order, so going back finds the same songs.
+      this.unshuffled = queue.slice();
+      const order = [queue[index], ...shuffled([...queue.slice(0, index), ...queue.slice(index + 1)])];
+      await this.playTrack(order[0], order, 0);
+      return;
+    }
+    this.unshuffled = null;
     await this.playTrack(queue[index], queue, index);
   }
 
@@ -158,6 +171,11 @@ export class PlayerController {
     const queue = this.queue.slice();
     const index = this.index >= 0 && this.index < queue.length ? this.index : 0;
     queue[index] = track;
+    // Shuffled: the original order keeps this song in its place under its new source.
+    if (this.unshuffled) {
+      const original = this.unshuffled.indexOf(this.queue[index]);
+      if (original >= 0) this.unshuffled = this.unshuffled.map((entry, at) => (at === original ? track : entry));
+    }
     const resume = this.state === 'playing' || this.state === 'loading';
     await this.playTrack(track, queue, index, Math.max(0, atSec));
     if (!resume && this.state === 'playing') this.pause();
@@ -316,21 +334,27 @@ export class PlayerController {
     await this.playTrack(this.queue[nextIndex], this.queue, nextIndex);
   }
 
+  /**
+   * More than 2 s into a song, Previous restarts it; a second press (or one in the first
+   * 2 s) goes back a song. With nothing to go back to it restarts the song.
+   */
   async previous(): Promise<void> {
     if (this.disposed || this.queue.length === 0) return;
-
-    if (this.shuffleOn && this.queue.length > 1) {
-      await this.playQueue(this.queue, randomOtherIndex(this.index, this.queue.length));
+    const now = Date.now();
+    if (this.current && this.currentTime() > RESTART_WITHIN_SEC && now - this.restartedAt > RESTART_WITHIN_SEC * 1000) {
+      this.restartedAt = now;
+      this.seek(0);
       return;
     }
+    this.restartedAt = 0;
 
     const candidate = this.index - 1;
     if (candidate >= 0) {
-      await this.playQueue(this.queue, candidate);
+      await this.playTrack(this.queue[candidate], this.queue, candidate);
       return;
     }
     if (this.repeatMode === 'all' && this.queue.length > 1) {
-      await this.playQueue(this.queue, this.queue.length - 1);
+      await this.playTrack(this.queue[this.queue.length - 1], this.queue, this.queue.length - 1);
       return;
     }
 
@@ -356,9 +380,31 @@ export class PlayerController {
     this.engine.setVolume(clamped);
   }
 
+  /**
+   * Turning shuffle on shuffles what is up next once (played songs and the current one
+   * stay put). Turning it off puts the queue back in its original order around the current
+   * song; songs added while shuffled go at the end.
+   */
   setShuffle(on: boolean): void {
     if (this.shuffleOn === on) return;
     this.shuffleOn = on;
+    if (on) {
+      this.unshuffled = this.queue.slice();
+      if (this.index >= 0) this.queue = [...this.queue.slice(0, this.index + 1), ...shuffled(this.queue.slice(this.index + 1))];
+    } else if (this.unshuffled) {
+      const original = this.unshuffled;
+      const rank = (track: Track) => {
+        const same = original.indexOf(track);
+        if (same >= 0) return same;
+        const byId = original.findIndex((candidate) => candidate.id === track.id);
+        return byId >= 0 ? byId : Number.MAX_SAFE_INTEGER;
+      };
+      const current = this.current;
+      this.queue = this.queue.map((track, position) => ({ track, position, rank: rank(track) }))
+        .sort((a, b) => a.rank - b.rank || a.position - b.position).map(({ track }) => track);
+      if (current) this.index = Math.max(0, this.queue.indexOf(current));
+      this.unshuffled = null;
+    }
     this.emit();
   }
 
@@ -593,8 +639,6 @@ export class PlayerController {
 
   private pickNextIndex(): number | null {
     if (this.queue.length === 1) return this.repeatMode === 'all' ? 0 : null;
-    if (this.shuffleOn) return randomOtherIndex(this.index, this.queue.length);
-
     const candidate = this.index + 1;
     if (candidate < this.queue.length) return candidate;
     return this.repeatMode === 'all' ? 0 : null;
@@ -675,10 +719,17 @@ export class PlayerController {
   }
 }
 
-function randomOtherIndex(current: number, length: number): number {
-  if (current < 0) return Math.floor(Math.random() * length);
-  const offset = Math.floor(Math.random() * (length - 1));
-  return offset >= current ? offset + 1 : offset;
+/** Previous restarts the song after this many seconds into it. */
+const RESTART_WITHIN_SEC = 2;
+
+/** Fisher–Yates on a copy. */
+function shuffled<T>(items: T[]): T[] {
+  const copy = items.slice();
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 function isAbortError(error: unknown): boolean {

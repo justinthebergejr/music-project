@@ -326,6 +326,47 @@ describe('PlayerController', () => {
     expect(audio().playCalls).toBe(2);
   });
 
+  it('shuffles once: back and forward walk the same order, and off restores it', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const tracks = ['yt:a', 'yt:b', 'yt:c', 'yt:d', 'yt:e', 'yt:f'].map((id) => makeTrack(id));
+    controller.setShuffle(true);
+    await controller.playQueue(tracks, 2);
+    const order = controller.getSnapshot().queue.map((track) => track.id);
+    expect(order[0]).toBe('yt:c');
+    expect([...order].sort()).toEqual(tracks.map((track) => track.id));
+    await controller.next();
+    await controller.next();
+    const third = controller.getSnapshot().track?.id;
+    await controller.previous();
+    await controller.next();
+    expect(controller.getSnapshot().track?.id).toBe(third);
+    expect(controller.getSnapshot().queue.map((track) => track.id)).toEqual(order);
+    controller.setShuffle(false);
+    expect(controller.getSnapshot().queue.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
+    expect(controller.getSnapshot().track?.id).toBe(third);
+  });
+
+  it('Previous restarts after 2 s, goes back on a second press, and restarts at the start', async () => {
+    const controller = new PlayerController({
+      engine: engineArg(fakeEngine()),
+      resolveSource: async (track) => `http://127.0.0.1/m/${track.id}`,
+    });
+    const tracks = ['yt:a', 'yt:b'].map((id) => makeTrack(id));
+    await controller.playQueue(tracks, 1);
+    controller.seek(30);
+    await controller.previous();
+    expect(controller.getSnapshot().track?.id).toBe('yt:b');
+    expect(controller.getSnapshot().positionSec).toBe(0);
+    await controller.previous();
+    expect(controller.getSnapshot().track?.id).toBe('yt:a');
+    await controller.previous();
+    expect(controller.getSnapshot().track?.id).toBe('yt:a');
+    expect(controller.getSnapshot().positionSec).toBe(0);
+  });
+
   it('clears what is up next without touching the current song', async () => {
     const controller = new PlayerController({
       engine: engineArg(fakeEngine()),
