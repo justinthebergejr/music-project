@@ -177,3 +177,10 @@ function parseLinks(raw: unknown): ArtistLink[] {
     && typeof (link as ArtistLink).id === 'string' && /^UC[\w-]{1,62}$/u.test((link as ArtistLink).id))
     .map(({ name, id }) => ({ name, id }));
 }
+
+/** YouTube Music's radio after a song, for Autoplay when the queue runs out. */
+export async function musicRadio(videoId: string): Promise<MusicItem[]> {
+  if (!/^[\w-]{11}$/u.test(videoId)) return [];
+  const raw = await guarded(() => invoke('music_radio', { videoId }));
+  return parsePage({ items: raw, continuation: null }).items.filter((item) => item.kind === 'song' && item.available);
+}

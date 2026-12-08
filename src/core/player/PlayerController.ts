@@ -39,7 +39,8 @@ export const MAX_RATE = 2;
 export class PlayerController {
   private readonly engine: PlayerControllerOptions['engine'];
   private readonly resolveSource: PlayerControllerOptions['resolveSource'];
-  private readonly element: HTMLAudioElement;
+  /** The element playing now; swaps with `spare` when one song crossfades into the next. */
+  private element: HTMLAudioElement;
   private readonly listeners = new Set<() => void>();
 
   private state: PlayerState = 'idle';
@@ -64,6 +65,15 @@ export class PlayerController {
   private lastLoggedElementDuration = 0;
   private sourceReady = false;
   private rate = 1;
+  // ---- Crossfade / gapless: the next song preloaded on a second element --------------
+  private spare: HTMLAudioElement | null = null;
+  private spareObjectUrl: string | null = null;
+  private spareFor: { index: number; track: Track; ready: boolean } | null = null;
+  private spareToken = 0;
+  /** The previous song, still fading out after a crossfade. */
+  private fading: { element: HTMLAudioElement; objectUrl: string | null; timer: number } | null = null;
+  private crossfadeSec = 0;
+  private gapless = false;
   private readonly durationHint: (track: Track) => number;
 
   constructor(options: PlayerControllerOptions) {
@@ -139,8 +149,8 @@ export class PlayerController {
 
   playbackRate = (): number => this.rate;
 
-  private applyRate(): void {
-    const element = this.element as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
+  private applyRate(target: HTMLAudioElement = this.element): void {
+    const element = target as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
     element.preservesPitch = true;
     element.webkitPreservesPitch = true;
     element.defaultPlaybackRate = this.rate;
@@ -187,6 +197,10 @@ export class PlayerController {
     const token = ++this.token;
     this.sourceReady = false;
     this.abortPreparation();
+    // A song chosen directly: nothing preloaded or fading out applies any more.
+    this.dropSpare();
+    this.endFade();
+    this.lane(this.element, 1);
     const preparation = new AbortController();
     this.preparation = preparation;
 
@@ -293,6 +307,7 @@ export class PlayerController {
       this.abortPreparation();
     }
     this.element.pause();
+    this.endFade();
     if (this.state === 'playing' || loading) {
       this.state = 'paused';
       this.position = loading ? 0 : this.element.currentTime;
@@ -325,6 +340,8 @@ export class PlayerController {
   async next(): Promise<void> {
     if (this.disposed || this.queue.length === 0) return;
     const nextIndex = this.pickNextIndex();
+    // Already loaded on the spare element: switch at once (a short fade avoids a click).
+    if (nextIndex !== null && this.spareFor?.index === nextIndex && this.adoptSpare(0.15)) return;
     if (nextIndex === null) {
       this.pause();
       this.state = 'ended';
@@ -419,6 +436,8 @@ export class PlayerController {
     this.disposed = true;
     this.token += 1;
     this.abortPreparation();
+    this.dropSpare();
+    this.endFade();
     this.unbindElement();
 
     try {
@@ -497,6 +516,7 @@ export class PlayerController {
     if (this.duration === 0) this.refreshDuration();
     this.emit();
     this.watchEnd();
+    this.maybeTransition();
   };
 
   private readonly onSeeked = (): void => {
@@ -550,6 +570,8 @@ export class PlayerController {
       void this.replayCurrent();
       return;
     }
+    // Gapless: the next song is already loaded and starts in the same instant.
+    if (this.adoptSpare(0)) return;
     if (this.repeatMode === 'all' || this.index < this.queue.length - 1) {
       void this.next();
     }
@@ -635,6 +657,139 @@ export class PlayerController {
     list[index] = track;
     this.queue = list;
     this.index = index;
+  }
+
+  /** Crossfade length in seconds (0: off) and gapless starts. */
+  setTransitions(crossfadeSec: number, gapless: boolean): void {
+    this.crossfadeSec = Number.isFinite(crossfadeSec) ? Math.max(0, Math.min(12, crossfadeSec)) : 0;
+    this.gapless = gapless;
+    if (this.crossfadeSec === 0 && !gapless) this.dropSpare();
+  }
+
+  private lane(element: HTMLAudioElement, value: number, seconds = 0): void {
+    (this.engine as { setLane?: (el: HTMLMediaElement, v: number, s?: number) => void }).setLane?.(element, value, seconds);
+  }
+
+  /** Near the end of a song, preload the next one; inside the crossfade window, start it. */
+  private maybeTransition(): void {
+    if (this.repeatMode === 'one' || this.state !== 'playing' || (!this.gapless && this.crossfadeSec <= 0)) return;
+    const next = this.pickNextIndex();
+    if (next === null || next === this.index) return;
+    const raw = this.element.duration;
+    const total = this.duration > 0 ? this.duration : Number.isFinite(raw) ? raw : 0;
+    if (total <= 0) return;
+    const remaining = total - this.element.currentTime;
+    const track = this.queue[next];
+    if ((!this.spareFor || this.spareFor.track !== track) && remaining <= this.crossfadeSec + 15) void this.prepareSpare(next);
+    if (this.crossfadeSec > 0 && remaining <= this.crossfadeSec && total > this.crossfadeSec * 2) this.adoptSpare(this.crossfadeSec);
+  }
+
+  private async prepareSpare(index: number): Promise<void> {
+    const track = this.queue[index];
+    if (!track) return;
+    const token = ++this.spareToken;
+    this.spareFor = { index, track, ready: false };
+    try {
+      const url = await this.resolveSource(track);
+      if (token !== this.spareToken) return;
+      const prepared = await this.prepareSource(url, new AbortController().signal);
+      if (token !== this.spareToken) { if (prepared.objectUrl) URL.revokeObjectURL(prepared.objectUrl); return; }
+      if (this.fading) this.endFade();
+      if (!this.spare) {
+        this.spare = new Audio();
+        this.spare.crossOrigin = 'anonymous';
+        this.spare.preload = 'auto';
+        this.engine.attach(this.spare);
+      }
+      const element = this.spare;
+      this.lane(element, 0);
+      if (this.spareObjectUrl) URL.revokeObjectURL(this.spareObjectUrl);
+      this.spareObjectUrl = prepared.objectUrl;
+      element.src = prepared.src;
+      element.load();
+      this.applyRate(element);
+      await new Promise<void>((resolve) => {
+        if (element.readyState >= 3) { resolve(); return; }
+        const done = () => { element.removeEventListener('canplay', done); window.clearTimeout(timer); resolve(); };
+        const timer = window.setTimeout(done, 20000);
+        element.addEventListener('canplay', done);
+      });
+      if (token !== this.spareToken || this.spareFor?.track !== track) return;
+      this.spareFor.ready = element.readyState >= 2;
+    } catch {
+      if (token === this.spareToken) this.spareFor = null;
+    }
+  }
+
+  /** Make the preloaded next song the current one, fading the old one out over `fadeSec`. */
+  private adoptSpare(fadeSec: number): boolean {
+    const spare = this.spare;
+    const target = this.spareFor;
+    if (this.disposed || !spare || !target?.ready || this.queue[target.index] !== target.track) return false;
+    const old = this.element;
+    const oldObjectUrl = this.objectUrl;
+    this.unbindElement();
+    this.token += 1;
+    this.abortPreparation();
+    this.element = spare;
+    this.spare = null;
+    this.spareFor = null;
+    this.spareToken += 1;
+    this.objectUrl = this.spareObjectUrl;
+    this.spareObjectUrl = null;
+    this.current = target.track;
+    this.index = target.index;
+    this.sourceReady = true;
+    this.state = 'playing';
+    this.error = null;
+    this.position = 0;
+    this.seekTarget = null;
+    this.lastMove = { position: -1, at: 0 };
+    this.clock = { media: 0, at: typeof performance !== 'undefined' ? performance.now() : Date.now(), shown: 0 };
+    this.lastLoggedElementDuration = 0;
+    this.duration = target.track.durationSec > 0 ? target.track.durationSec : 0;
+    this.refreshDuration();
+    this.bindElement();
+    this.applyRate();
+    this.lane(spare, fadeSec > 0 ? 0 : 1);
+    void spare.play().catch((error: unknown) => { if (this.element === spare) this.fail('unknown', describe(error)); });
+    if (fadeSec > 0) {
+      this.lane(spare, 1, fadeSec);
+      this.lane(old, 0, fadeSec);
+    } else {
+      this.lane(old, 0);
+      old.pause();
+    }
+    const timer = typeof window !== 'undefined' ? window.setTimeout(() => this.endFade(), fadeSec * 1000 + 150) : 0;
+    this.fading = { element: old, objectUrl: oldObjectUrl, timer };
+    console.info(`[player] ${fadeSec > 0 ? `crossfaded (${fadeSec}s)` : 'gapless'} into ${target.track.id}`);
+    this.emit();
+    return true;
+  }
+
+  /** Stop the song fading out; its element becomes the spare for the next preload. */
+  private endFade(): void {
+    const fading = this.fading;
+    if (!fading) return;
+    this.fading = null;
+    window.clearTimeout(fading.timer);
+    try { fading.element.pause(); } catch { /* best effort */ }
+    fading.element.removeAttribute('src');
+    fading.element.load();
+    if (fading.objectUrl) URL.revokeObjectURL(fading.objectUrl);
+    this.lane(fading.element, 0);
+    if (!this.spare) this.spare = fading.element;
+  }
+
+  /** Forget the preloaded next song. */
+  private dropSpare(): void {
+    this.spareToken += 1;
+    this.spareFor = null;
+    const spare = this.spare;
+    if (!spare) return;
+    try { spare.pause(); } catch { /* best effort */ }
+    if (spare.getAttribute('src')) { spare.removeAttribute('src'); spare.load(); }
+    if (this.spareObjectUrl) { URL.revokeObjectURL(this.spareObjectUrl); this.spareObjectUrl = null; }
   }
 
   private pickNextIndex(): number | null {

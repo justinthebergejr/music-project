@@ -15,6 +15,7 @@ mod music;
 mod music_actions;
 mod lyrics;
 mod keylock;
+mod integrations;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -158,6 +159,61 @@ async fn music_home(app: tauri::AppHandle, state: State<'_, account::AccountStat
             other => other,
         }
     }).await.map_err(|_| "Music task failed".to_string())?
+}
+
+/// Discord "Listening to" status; `None` clears it.
+#[tauri::command]
+async fn discord_presence(app: tauri::AppHandle, app_id: String, presence: Option<integrations::Presence>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<integrations::Discord>().update(&app_id, presence))
+        .await.map_err(|_| "Discord task failed".to_string())?
+}
+
+#[tauri::command]
+fn lastfm_status() -> integrations::LastfmStatus { integrations::lastfm_status() }
+
+#[tauri::command]
+async fn lastfm_set_keys(api_key: Option<String>, secret: Option<String>) -> Result<integrations::LastfmStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || integrations::lastfm_set_keys(api_key, secret)).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_begin() -> Result<(String, String), String> {
+    tauri::async_runtime::spawn_blocking(integrations::lastfm_begin).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_finish(token: String) -> Result<integrations::LastfmStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || integrations::lastfm_finish(&token)).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_sign_out() -> Result<integrations::LastfmStatus, String> {
+    tauri::async_runtime::spawn_blocking(integrations::lastfm_sign_out).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+#[tauri::command]
+async fn lastfm_track(scrobble: integrations::Scrobble) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || integrations::lastfm_track(scrobble)).await.map_err(|_| "Last.fm task failed".to_string())?
+}
+
+/// The system's sound output settings (the web view can't choose a device itself).
+#[tauri::command]
+fn open_sound_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.Sound-Settings.extension").spawn();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("cmd").args(["/C", "start", "", "ms-settings:sound"]).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let result: std::io::Result<std::process::Child> = Err(std::io::Error::other("not supported here"));
+    result.map(|_| ()).map_err(|e| format!("Could not open sound settings ({e})"))
+}
+
+/// Songs to keep playing after the queue ends (Autoplay similar songs).
+#[tauri::command]
+async fn music_radio(state: State<'_, account::AccountState>, video_id: String) -> Result<Vec<music::Item>, String> {
+    let session = state.session();
+    tauri::async_runtime::spawn_blocking(move || music::radio(&video_id, session.as_ref().map(|s| s.auth())))
+        .await.map_err(|_| "Music task failed".to_string())?
 }
 
 /// The music video for a track, if there is one worth showing (see `music::music_video`).
@@ -792,6 +848,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(account::AccountState::default())
         .manage(fast_resolver::FastResolver::default())
+        .manage(integrations::Discord::default())
         .on_window_event(|window, event| {
             // Hidden helper windows must not keep the app alive after the main window closes.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
@@ -848,6 +905,15 @@ pub fn run() {
             music_artist,
             music_home,
             music_video_for,
+            music_radio,
+            discord_presence,
+            lastfm_status,
+            lastfm_set_keys,
+            lastfm_begin,
+            lastfm_finish,
+            lastfm_sign_out,
+            lastfm_track,
+            open_sound_settings,
             music_rate,
             music_rating,
             music_follow,

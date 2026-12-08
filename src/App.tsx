@@ -3,7 +3,7 @@ import { setFullscreenWindow, setUiScale } from './core/platform/window';
 import { getVersion } from '@tauri-apps/api/app';
 import { open } from '@tauri-apps/plugin-dialog';
 import './App.css';
-import { EQ_BANDS, getAudioEngine } from './core/audio/AudioEngine';
+import { getAudioEngine } from './core/audio/AudioEngine';
 import { CanvasVisualizer } from './core/visualizer/CanvasVisualizer';
 import { importLocalTrack, keepPathsForTrack, prefetchTrackSource, resolveYouTubeTrack } from './core/platform/media';
 import { cacheEvict } from './core/platform/cache';
@@ -46,6 +46,9 @@ import { Setup } from './views/Setup';
 import { AddToPlaylist, PlaylistForm } from './views/PlaylistDialogs';
 import type { MenuEntry } from './views/ContextMenu';
 import { useSettings } from './features/settings/useSettings';
+import { getSettings, updateSettings } from './core/settings/settings';
+import { useIntegrations } from './features/integrations/useIntegrations';
+import { musicRadio } from './core/platform/music';
 import { useAppPalette } from './features/theme/useAppPalette';
 import { clearRatings, knownRating, seedLiked, useRating, useToggleLike } from './features/account/likes';
 import { useCompactLayout } from './features/navigation/useCompactLayout';
@@ -70,7 +73,6 @@ export default function App() {
   const [checks, setChecks] = useState<Check[]>(INITIAL_CHECKS);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [eq, setEq] = useState<number[]>(() => EQ_BANDS.map(() => 0));
   const [log, setLog] = useState<string[]>([]);
   const [env, setEnv] = useState('');
   const [volume, setVolume] = useState(1);
@@ -132,6 +134,24 @@ export default function App() {
   }, [settings.motion]);
   useEffect(() => { visualizerRef.current?.setAccent(palette.accent); }, [palette.accent]);
   useEffect(() => { engine.setNormalize(settings.normalize); }, [engine, settings.normalize]);
+  useEffect(() => {
+    settings.eqGains.forEach((db, index) => engine.setBandGain(index, db));
+    engine.setEqEnabled(settings.eqOn);
+  }, [engine, settings.eqGains, settings.eqOn]);
+  useEffect(() => { player.setTransitions(settings.crossfadeSec, settings.gapless); }, [player, settings.crossfadeSec, settings.gapless]);
+  // Light / dark / system: one attribute on the root; the CSS swaps its tokens.
+  const [systemLight, setSystemLight] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia('(prefers-color-scheme: light)');
+    const change = () => setSystemLight(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const lightTheme = settings.theme === 'light' || (settings.theme === 'system' && systemLight);
+  useEffect(() => {
+    document.documentElement.dataset.theme = lightTheme ? 'light' : 'dark';
+  }, [lightTheme]);
   useEffect(() => { void setUiScale(settings.uiScale).catch(() => undefined); }, [settings.uiScale]);
   useEffect(() => {
     const root = document.documentElement.dataset;
@@ -286,6 +306,27 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [native, nextTrack, snapshot.state, videoMode]);
 
+  // Autoplay: on the last song of the queue (repeat off), add YouTube Music's radio for
+  // it, once per song, so playback carries on with similar songs.
+  const radioFor = useRef<string | null>(null);
+  const lastInQueue = snapshot.index >= 0 && snapshot.index === snapshot.queue.length - 1;
+  const radioSeed = song?.source === 'youtube' && song.id.startsWith('yt:') ? song.id.slice(3) : null;
+  useEffect(() => {
+    if (!native || !settings.autoplay || !lastInQueue || snapshot.repeat !== 'off' || !radioSeed) return;
+    if (snapshot.state !== 'playing' || radioFor.current === radioSeed) return;
+    radioFor.current = radioSeed;
+    const known = new Set(player.getSnapshot().queue.map((track) => track.id));
+    musicRadio(radioSeed).then((items) => {
+      const fresh = items.filter((item) => !known.has(`yt:${item.id}`)).slice(0, 25).map(musicTrack);
+      if (fresh.length) void player.enqueue(fresh, 'end');
+    }, () => { radioFor.current = null; });
+  }, [native, settings.autoplay, lastInQueue, snapshot.repeat, snapshot.state, radioSeed, player]);
+
+  useIntegrations({
+    native, song, playing: snapshot.state === 'playing', positionSec: snapshot.positionSec, durationSec: snapshot.durationSec,
+    discord: settings.discordRpc, discordAppId: settings.discordAppId, lastfm: settings.lastfm,
+  });
+
   // When a song whose video was warmed starts in video mode, go straight to the video's
   // audio instead of starting the album track and swapping once the picture shows. If the
   // video then fails, the swap effect above falls back to the track's own audio.
@@ -421,12 +462,12 @@ export default function App() {
     note(`seek to 80% took ${elapsed}ms${elapsed >= 500 ? ' — release-build protocol problem?' : ''}`);
   }, [engine, note, player, setCheck, snapshot.durationSec, snapshot.track]);
 
+  const eq = settings.eqGains;
   const updateBand = useCallback(
     (index: number, db: number) => {
-      engine.setBandGain(index, db);
-      setEq((previous) => previous.map((value, i) => (i === index ? db : value)));
+      updateSettings({ eqGains: getSettings().eqGains.map((value, i) => (i === index ? db : value)), eqPreset: null });
     },
-    [engine],
+    [],
   );
 
   // ---- Music actions shared by every view -------------------------------------------
@@ -687,6 +728,7 @@ export default function App() {
       onVideoFailed={(url) => { setVideoShown(null); musicVideo.fail(url); setNotice('Music video unavailable'); }}
       onJump={(index) => void player.playQueue(snapshot.queue, index)}
       onClearQueue={() => player.clearUpcoming()}
+      visualizer={settings.visualizer} onVisualizer={(visualizer) => changeSettings({ visualizer })}
       liked={connected ? rating === 'like' : null}
       onLike={connected && song ? (liked) => toggleLike(song.id, liked) : undefined}
       onAddToPlaylist={connected && song?.source === 'youtube' ? () => {

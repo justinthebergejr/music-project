@@ -35,6 +35,10 @@ aes-gcm = "0.10.3"
 # Query builders/parsers only; network IO stays in our bounded, credential-free adapter.
 ytmapi-rs = { version = "=0.3.4", default-features = false, features = ["rustls"] }
 roxmltree = "0.20"
+# Discord Rich Presence over the local Discord IPC socket.
+discord-rich-presence = "1"
+# Last.fm request signatures.
+md5 = "0.7"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

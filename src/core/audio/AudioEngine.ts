@@ -6,7 +6,10 @@
  * and a cross-origin media element that is connected here silently yields zeroes —
  * which is why every byte is served by the Rust loopback server with CORS headers.
  *
- * chain: <audio> -> source -> 10x biquad -> gain -> analyser -> destination
+ * chain: <audio> -> source -> lane gain -> 10x biquad -> gain -> analyser -> destination
+ *
+ * Two elements can be attached (the player's own and the one it crossfades into); each
+ * has its own lane gain, so one fades out while the other fades in through the same EQ.
  */
 
 export const EQ_BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
@@ -22,7 +25,9 @@ export class AudioEngine {
   private readonly leveler: DynamicsCompressorNode;
   private readonly makeup: GainNode;
   private leveling = false;
-  private source: MediaElementAudioSourceNode | null = null;
+  private readonly lanes = new Map<HTMLMediaElement, { source: MediaElementAudioSourceNode; lane: GainNode }>();
+  private eqOn = true;
+  private readonly gains: number[] = EQ_BANDS.map(() => 0);
   private readonly timeData: Uint8Array<ArrayBuffer>;
 
   constructor() {
@@ -79,10 +84,42 @@ export class AudioEngine {
 
   /** Idempotent: the source is created exactly once per element. */
   attach(el: HTMLAudioElement) {
-    if (this.source) return;
+    if (this.lanes.has(el)) return;
     el.crossOrigin = 'anonymous';
-    this.source = this.ctx.createMediaElementSource(el);
-    this.source.connect(this.filters[0]);
+    const source = this.ctx.createMediaElementSource(el);
+    const lane = this.ctx.createGain();
+    lane.gain.value = 1;
+    source.connect(lane);
+    lane.connect(this.filters[0]);
+    this.lanes.set(el, { source, lane });
+  }
+
+  /** Fade one element's lane to `value` over `seconds` (0: at once). */
+  setLane(el: HTMLMediaElement, value: number, seconds = 0) {
+    const entry = this.lanes.get(el);
+    if (!entry) return;
+    const gain = entry.lane.gain;
+    const now = this.ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    if (seconds > 0) {
+      // Equal-power-ish: a short curve sounds smoother than a straight line.
+      const steps = 24;
+      const from = gain.value;
+      const curve = new Float32Array(steps).map((_, i) => {
+        const t = i / (steps - 1);
+        return value > from ? from + (value - from) * Math.sin((t * Math.PI) / 2) : from + (value - from) * (1 - Math.cos((t * Math.PI) / 2));
+      });
+      for (let i = 1; i < steps; i += 1) gain.linearRampToValueAtTime(curve[i], now + (seconds * i) / (steps - 1));
+    } else {
+      gain.setValueAtTime(value, now);
+    }
+  }
+
+  /** EQ on/off keeps the band settings; off sets every band to 0 dB. */
+  setEqEnabled(on: boolean) {
+    this.eqOn = on;
+    this.filters.forEach((filter, index) => { filter.gain.value = on ? this.gains[index] : 0; });
   }
 
   async resume() {
@@ -93,7 +130,14 @@ export class AudioEngine {
 
   setBandGain(index: number, db: number) {
     const filter = this.filters[index];
-    if (filter) filter.gain.value = db;
+    if (!filter) return;
+    this.gains[index] = db;
+    if (this.eqOn) filter.gain.value = db;
+  }
+
+  /** Time-domain samples (waveform visualizer). */
+  readWaveform(target: Uint8Array<ArrayBuffer>) {
+    this.analyser.getByteTimeDomainData(target);
   }
 
   setVolume(value: number) {

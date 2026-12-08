@@ -6,6 +6,21 @@
 
 export type ColorScheme = 'default' | 'custom' | 'artwork';
 export type MotionSetting = 'system' | 'reduce';
+export type ThemeMode = 'dark' | 'light' | 'system';
+export const VISUALIZERS = ['off', 'bars', 'wave', 'radial', 'particles'] as const;
+export type VisualizerStyle = (typeof VISUALIZERS)[number];
+export const CROSSFADES = [0, 2, 4, 6, 8, 10, 12] as const;
+export const EQ_PRESETS: Record<string, number[]> = {
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  'Bass boost': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+  'Treble boost': [0, 0, 0, 0, 0, 1, 2, 4, 5, 6],
+  Vocal: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1],
+  Rock: [4, 3, 2, 0, -1, -1, 1, 2, 3, 4],
+  Electronic: [5, 4, 1, 0, -2, 1, 0, 1, 4, 5],
+  Acoustic: [3, 2, 1, 1, 2, 2, 3, 3, 2, 1],
+  Loudness: [5, 3, 0, 0, -2, 0, -1, 0, 3, 5],
+};
+export const EQ_LIMIT_DB = 12;
 
 /** Lyric sources Rust knows, in the default order. */
 export const LYRICS_PROVIDERS = ['BiniLyrics', 'Musixmatch', 'Unison', 'LRCLIB', 'BetterLyrics', 'SimpMusic'] as const;
@@ -33,6 +48,25 @@ export interface Settings {
   /** Even out loudness between songs (a gentle compressor in the audio graph). */
   normalize: boolean;
   uiScale: number;
+  /** Dark, light, or follow the system. */
+  theme: ThemeMode;
+  /** Seconds of overlap between songs; 0 is off. */
+  crossfadeSec: number;
+  /** With crossfade off, start the next song the moment this one ends (preloaded). */
+  gapless: boolean;
+  /** When the queue runs out, keep going with similar songs (YouTube Music radio). */
+  autoplay: boolean;
+  /** Ten band gains in dB (EQ_BANDS order) and the preset they came from, if any. */
+  eqGains: number[];
+  eqPreset: string | null;
+  eqOn: boolean;
+  /** Immersive mode's visualizer. */
+  visualizer: VisualizerStyle;
+  /** Discord "Listening to" status, under this Discord application's ID. */
+  discordRpc: boolean;
+  discordAppId: string;
+  /** Last.fm scrobbles and "now playing" (keys and session are in the credential store). */
+  lastfm: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -47,6 +81,17 @@ export const DEFAULT_SETTINGS: Settings = {
   wordHighlight: true,
   normalize: false,
   uiScale: 1,
+  theme: 'dark',
+  crossfadeSec: 0,
+  gapless: true,
+  autoplay: true,
+  eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  eqPreset: 'Flat',
+  eqOn: true,
+  visualizer: 'bars',
+  discordRpc: false,
+  discordAppId: '',
+  lastfm: false,
 };
 
 const KEY = 'malice.settings';
@@ -69,6 +114,22 @@ export function parseSettings(raw: unknown): Settings {
     wordHighlight: value.wordHighlight !== false,
     normalize: value.normalize === true,
     uiScale: pick(value.uiScale, UI_SCALES, DEFAULT_SETTINGS.uiScale),
+    theme: pick(value.theme, ['dark', 'light', 'system'] as const, DEFAULT_SETTINGS.theme),
+    crossfadeSec: pick(value.crossfadeSec, CROSSFADES, DEFAULT_SETTINGS.crossfadeSec),
+    gapless: value.gapless !== false,
+    autoplay: value.autoplay !== false,
+    eqGains: Array.isArray(value.eqGains) && value.eqGains.length === 10
+      && value.eqGains.every((g) => typeof g === 'number' && Number.isFinite(g))
+      ? (value.eqGains as number[]).map((g) => Math.max(-EQ_LIMIT_DB, Math.min(EQ_LIMIT_DB, Math.round(g * 2) / 2)))
+      : DEFAULT_SETTINGS.eqGains,
+    eqPreset: typeof value.eqPreset === 'string' && value.eqPreset in EQ_PRESETS ? value.eqPreset
+      : value.eqPreset === null ? null : DEFAULT_SETTINGS.eqPreset,
+    eqOn: value.eqOn !== false,
+    visualizer: pick(value.visualizer, VISUALIZERS, DEFAULT_SETTINGS.visualizer),
+    discordRpc: value.discordRpc === true,
+    discordAppId: typeof value.discordAppId === 'string' && /^\d{0,24}$/u.test(value.discordAppId.trim())
+      ? value.discordAppId.trim() : '',
+    lastfm: value.lastfm === true,
   };
 }
 

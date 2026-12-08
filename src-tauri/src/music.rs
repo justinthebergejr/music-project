@@ -565,6 +565,54 @@ fn collect_key(json: &serde_json::Value, key: &str, visit: &mut impl FnMut(&serd
     }
 }
 
+/// Songs to continue with after `video_id` when the queue runs out: YouTube Music's radio
+/// for it (what it would autoplay), without the song itself.
+pub(crate) fn radio(video_id: &str, auth: Option<Auth<'_>>) -> Result<Vec<Item>, String> {
+    if video_id.len() != 11 || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err("Invalid Music item".into());
+    }
+    let _guard = REQUEST.lock().map_err(|_| "Music unavailable")?;
+    let mut body = serde_json::Map::new();
+    body.insert("videoId".into(), video_id.into());
+    body.insert("playlistId".into(), format!("RDAMVM{video_id}").into());
+    body.insert("isAudioOnly".into(), true.into());
+    body.insert("enablePersistentPlaylistPanel".into(), true.into());
+    let raw = post("https://music.youtube.com/youtubei/v1/next?prettyPrint=false", body, None, auth)?;
+    let json: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "Invalid Music response")?;
+    Ok(radio_items(&json, video_id))
+}
+
+fn radio_items(json: &serde_json::Value, seed: &str) -> Vec<Item> {
+    let Some(contents) = find_key(json, "playlistPanelRenderer").and_then(|p| p.get("contents")).and_then(|c| c.as_array()) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    contents.iter().filter_map(|entry| {
+        let row = entry.get("playlistPanelVideoRenderer")
+            .or_else(|| entry.pointer("/playlistPanelVideoWrapperRenderer/primaryRenderer/playlistPanelVideoRenderer"))?;
+        let id = row.get("videoId").and_then(|v| v.as_str())?;
+        if id == seed || id.len() != 11 || !seen.insert(id.to_owned()) { return None; }
+        let runs = row.pointer("/longBylineText/runs").and_then(|v| v.as_array());
+        let mut artists = Vec::new();
+        let mut album_id = None;
+        let mut album = None;
+        for run in runs.into_iter().flatten() {
+            let name = run.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let browse = run.pointer("/navigationEndpoint/browseEndpoint/browseId").and_then(|v| v.as_str());
+            if let Some(link) = artist_link(name, browse) { artists.push(link); }
+            else if let Some(b) = browse.filter(|b| b.starts_with("MPRE")) { album_id = Some(b.to_owned()); album = Some(name.to_owned()); }
+        }
+        let artist = text(row.get("shortBylineText"));
+        Some(Item {
+            id: id.to_owned(), kind: "song", title: text(row.get("title")),
+            artist: if artist.is_empty() { artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>().join(", ") } else { artist },
+            album, duration_sec: duration(&text(row.get("lengthText"))),
+            art_url: row.pointer("/thumbnail/thumbnails").and_then(json_artwork),
+            artists, album_id, detail: None, available: true,
+        })
+    }).collect()
+}
+
 /// The music video to show for a track: the track itself when it is already a video,
 /// the signed-in counterpart for audio tracks, else an official video found by search.
 /// `None` means no video worth showing.
@@ -1537,6 +1585,23 @@ mod tests {
         assert!(artist("UCabc_DEF-123").is_ok());
         assert!(artist("PLnotanartist").is_err());
         assert!(artist("UC../../x").is_err());
+    }
+
+    #[test]
+    fn radio_skips_the_seed_and_reads_rows() {
+        let json = serde_json::json!({"contents": {"playlistPanelRenderer": {"contents": [
+            {"playlistPanelVideoRenderer": {"videoId": "seedseedsee", "title": {"runs": [{"text": "Seed"}]}}},
+            {"playlistPanelVideoRenderer": {"videoId": "nextnextnex", "title": {"runs": [{"text": "Next"}]},
+                "shortBylineText": {"runs": [{"text": "Band"}]}, "lengthText": {"runs": [{"text": "3:05"}]},
+                "longBylineText": {"runs": [{"text": "Band", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCabcdefghij"}}},
+                    {"text": " • "}, {"text": "Record", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_abc"}}}]}}}
+        ]}}});
+        let items = radio_items(&json, "seedseedsee");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "nextnextnex");
+        assert_eq!(items[0].duration_sec, 185);
+        assert_eq!(items[0].artists[0].id, "UCabcdefghij");
+        assert_eq!(items[0].album.as_deref(), Some("Record"));
     }
 
     #[test]

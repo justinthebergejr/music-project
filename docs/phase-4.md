@@ -155,3 +155,26 @@ a count and Clear (`PlayerController.clearUpcoming`). Info drops title, artist, 
 the up-next preview; it shows album, release year (from the artist's releases), plays,
 writers, audio and lyrics source, and About the artist. Lyrics no longer stack over Queue or
 Info: the tabs are one view at a time.
+
+## Round 6: settings overhaul and Immersive mode
+
+Settings has seven sections: Playback (crossfade 0–12 s, gapless, autoplay similar songs,
+speed), Sound (output device → system Sound settings, normalize, equalizer on/off and a
+ten-band Equalizer dialog with presets, saved in settings), Lyrics, Appearance (Dark /
+Light / System, accent from cover art or a color, motion, layout), Immersive (visualizer:
+off, bars, waveform, radial, particles), Integrations (Discord Rich Presence under the
+listener's Discord application ID; Last.fm with the listener's API key and secret, desktop
+auth, now playing and scrobbles), Account & about.
+
+- Crossfade and gapless: PlayerController preloads the next song on a second audio
+  element near the end; AudioEngine gives each element its own lane gain into the same EQ,
+  so one fades out while the other fades in. Gapless swaps at `ended` with no gap.
+- Autoplay: on the last song (repeat off) App adds YouTube Music's radio for it
+  (`music_radio`, the `next` endpoint with `RDAMVM<id>`), once per song.
+- Light theme: tokens under `:root[data-theme='light']`; translucent fills use
+  `rgb(var(--ink) / a)`; pictures, video and theater keep their dark treatment.
+- Output device: WKWebView can't pick an audio output (no `setSinkId`), so the row opens
+  the system Sound settings.
+- Immersive mode is theater for a song without a video picture: the visualizer draws
+  behind the cover (radial rings it), a caption under the cover, a floating glass control
+  bar, and a button to switch visualizers.

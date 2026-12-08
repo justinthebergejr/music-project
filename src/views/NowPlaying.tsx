@@ -16,6 +16,8 @@ import { PlayerOptions } from './PlayerOptions';
 import { useLyricsOffset } from '../features/settings/useSettings';
 import { useMusic } from './MusicContext';
 import { LyricsView } from './Lyrics';
+import { ImmersiveVisualizer } from './ImmersiveVisualizer';
+import { VISUALIZERS, type VisualizerStyle } from '../core/settings/settings';
 import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
 import type { MusicItem } from '../core/music/types';
@@ -89,7 +91,7 @@ export function NowPlaying({
   snapshot, volume, onTogglePlay, onSeek, onVolume, onPrevious, onNext, onShuffle, onRepeat,
   collapsed = false, onCollapse, sheet = 'none', onSheet, onJump,
   video, videoMode = false, onVideoMode, currentTime, videoView: controlledView, onVideoView, onVideoReady, onVideoFailed, song,
-  liked = null, onLike, onAddToPlaylist, onClearQueue, playbackRate = 1, onPlaybackRate,
+  liked = null, onLike, onAddToPlaylist, onClearQueue, playbackRate = 1, onPlaybackRate, visualizer = 'bars', onVisualizer,
 }: {
   snapshot: PlayerSnapshot;
   volume: number;
@@ -119,6 +121,9 @@ export function NowPlaying({
   onVideoFailed?: (url: string) => void;
   /** Removes everything up next. */
   onClearQueue?: () => void;
+  /** Immersive mode's visualizer, and changing it from the theater bar. */
+  visualizer?: VisualizerStyle;
+  onVisualizer?: (style: VisualizerStyle) => void;
   /** Opens the add-to-playlist dialog for the current song. */
   onAddToPlaylist?: () => void;
   /** The account's rating of the song; null when unknown or signed out. */
@@ -542,6 +547,7 @@ export function NowPlaying({
       )}
       {theater.value && currentTime && createPortal(
         <VideoTheater mode={theater.value} leaving={theater.leaving} url={videoUrl} loading={videoPending}
+          visualizer={visualizer} onVisualizer={onVisualizer}
           lyrics={lyrics} lyricTime={lyricTime ?? currentTime} onLyricSeek={lyricSeek}
           like={likeButton} options={options('ghost-icon')} rate={playbackRate}
           albumLink={albumLink} onOpenAlbum={(item) => music.open(item)}
@@ -567,11 +573,13 @@ export function NowPlaying({
  *   Minimize / Maximize / Close controls on hover alongside the bottom media bar.
  */
 function VideoTheater({
-  mode, leaving, url, loading, lyrics, lyricTime, onLyricSeek, like, options, rate, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
+  mode, leaving, url, loading, visualizer, onVisualizer, lyrics, lyricTime, onLyricSeek, like, options, rate, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
   currentTime, onReady, onFailed, playing, title, artist, artists, transport, onTogglePlay,
   positionSec, durationSec, seekable, onSeek, volume, onVolume, onSwitchMode, onClose,
 }: {
   mode: 'theater' | 'fullscreen';
+  visualizer: VisualizerStyle;
+  onVisualizer?: (style: VisualizerStyle) => void;
   /** Folding back into the side panel; unmounts once the animation is done. */
   leaving: boolean;
   /** Null while the next song's video is still loading (or when there is none): the cover shows. */
@@ -790,7 +798,7 @@ function VideoTheater({
         if ((event.target === event.currentTarget || event.target === scrim.current) && mode === 'theater') onClose();
       }}>
       <div ref={scrim} className="vt-scrim" aria-hidden="true" />
-      <div ref={stage} className="vt-stage" data-picture={pictureReady || undefined}
+      <div ref={stage} className="vt-stage" data-picture={pictureReady || undefined} data-immersive={!pictureReady || undefined}
         onMouseEnter={(event) => track(event)}
         onMouseMove={(event) => { setKeyboardNav(false); track(event); }}
         onMouseLeave={() => { window.clearTimeout(timer.current); setPointerInside(false); setIdle(false); }}
@@ -799,10 +807,19 @@ function VideoTheater({
           onSwitchMode(mode === 'fullscreen' ? 'theater' : 'fullscreen');
         }}>
         <AmbientBackground className="vt-song" hidden={pictureReady} />
+        {/* Immersive mode (a song, no video picture): the visualizer moves behind the cover. */}
+        <ImmersiveVisualizer style={visualizer} hidden={pictureReady || leaving}
+          anchor={() => stage.current?.querySelector<HTMLElement>('.vt-cover') ?? null} />
         <div ref={poster} className="video-poster" aria-hidden="true" />
         <div className="vt-cover" data-layout={songLayout} data-hidden={pictureReady ? true : undefined}>
           <TrackArtwork url={artUrl} title={title} />
         </div>
+        {!pictureReady && (
+          <div className="vt-caption" data-layout={songLayout}>
+            <h2>{title}</h2>
+            {artist && <p>{artist.split(' • ')[0]}</p>}
+          </div>
+        )}
         {!pictureReady && songLayout === 'split' && (
           <div className="vt-lyrics">
             <LyricsView state={lyrics} currentTime={lyricTime} onSeek={onLyricSeek} variant="theater" />
@@ -862,6 +879,12 @@ function VideoTheater({
                   onChange={(event) => onVolume(Number(event.target.value))} />
               </div>
               <div className="vt-view-buttons">
+                {!pictureReady && onVisualizer && (
+                  <button type="button" className="ghost-icon" aria-label={`Visualizer: ${visualizer}`} title="Change visualizer"
+                    aria-pressed={visualizer !== 'off'}
+                    onClick={() => onVisualizer(VISUALIZERS[(VISUALIZERS.indexOf(visualizer) + 1) % VISUALIZERS.length])}>
+                    <Icon name="waveform" /></button>
+                )}
                 {onVideoMode && (videoUnavailable
                   ? <button type="button" className="ghost-icon" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
                   : <button type="button" className="ghost-icon" aria-label={videoMode ? 'Show song' : 'Show music video'}
