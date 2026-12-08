@@ -2712,3 +2712,12 @@ h1, h2, h3, p { margin: 0; }
   .title-bar .history-buttons { display: none; }
   .search-box .select-trigger, .search-box kbd { display: none; }
 }
+
+/* Compact layout: the bottom tabs mark the current page with the accent alone (no grey
+   pill), and the song-mix columns are one column wide with the next one peeking. */
+.product-shell .tab-bar .nav-item[aria-current='page'],
+.product-shell[data-ambient] .tab-bar .nav-item[aria-current='page'] { color: var(--accent); background: transparent; }
+.product-shell[data-ambient] .tab-bar .nav-item[aria-current='page'] .icon { color: var(--accent); }
+.tab-bar .nav-item[aria-current='page'] .nav-label { font-weight: 700; }
+.product-shell[data-layout='compact'] .song-columns { grid-auto-columns: 86%; scroll-snap-type: x mandatory; }
+.product-shell[data-layout='compact'] .song-tile { scroll-snap-align: start; }
