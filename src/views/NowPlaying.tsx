@@ -482,19 +482,18 @@ export function NowPlaying({
           <div className="np-tabs" role="tablist" aria-label="Player panels">
             {TABS.map((tab) => {
               const disabled = tab.value === 'lyrics' ? !loaded || lyricsBlocked : tab.value === 'about' ? !loaded : false;
+              const selected = sheet === tab.value;
+              // The open tab closes the panel: pointing at it swaps its icon for a down arrow.
               return (
-                <button key={tab.value} type="button" role="tab" aria-selected={sheet === tab.value}
+                <button key={tab.value} type="button" role="tab" aria-selected={selected}
                   aria-controls="np-context-body" disabled={disabled}
-                  title={tab.value === 'lyrics' && lyricsBlocked ? 'Lyrics are off during music videos' : undefined}
+                  title={tab.value === 'lyrics' && lyricsBlocked ? 'Lyrics are off during music videos' : selected ? `Hide ${tab.label}` : undefined}
                   onClick={() => openTab(tab.value)}>
-                  <Icon name={tab.icon} /><span>{tab.label}</span>
+                  <span className="np-tab-icon"><Icon name={tab.icon} />{selected && <Icon name="chevron-down" />}</span>
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
-            {sheet !== 'none' && (
-              <button type="button" className="ghost-icon np-tabs-close" aria-label="Hide panel" title="Hide panel"
-                onClick={() => openTab('none')}><Icon name="chevron-down" /></button>
-            )}
           </div>
           {shownSheet.value && (
             <div id="np-context-body" className="np-context-body" role="tabpanel" data-view={shownSheet.value}
