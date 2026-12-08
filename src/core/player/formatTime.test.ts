@@ -23,6 +23,9 @@ describe('formatTime', () => {
     expect(formatTime(3600)).toBe('1:00:00');
     expect(formatTime(3601)).toBe('1:00:01');
     expect(formatTime(3661)).toBe('1:01:01');
+    expect(formatTime(3907)).toBe('1:05:07');
+    expect(formatTime(7200)).toBe('2:00:00');
+    expect(formatTime(86399)).toBe('23:59:59');
     expect(formatTime(36000)).toBe('10:00:00');
   });
 
