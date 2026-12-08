@@ -901,8 +901,13 @@ h1, h2, h3, p { margin: 0; }
 }
 /* While the card folds open or shut, nothing in the player scrolls or shows a scrollbar. */
 .now-playing[data-folding] .np-player { overflow: hidden; }
-/* The open view keeps its height during the fold, pinned to the tab bar at the bottom. */
-.now-playing[data-folding] .np-context { justify-content: flex-end; }
+/*
+ * The open view keeps its height during the fold, taken out of the flow and pinned just
+ * above the tab bar, so the tab bar always stays at the card's bottom (in the flow it could
+ * be pushed out of the shrinking card).
+ */
+.now-playing[data-folding] .np-context { position: relative; justify-content: flex-end; }
+.now-playing[data-folding] .np-context-body { position: absolute; inset: auto 0 var(--fold-tabs, 48px); }
 .now-playing[data-folding] .np-context-body { contain: layout paint; }
 .now-playing[data-folding] .np-top, .now-playing[data-folding] .np-top .ghost-icon { transition: none; }
 /* Each view eases in when it opens or the tab changes; a closing view fades as the card folds. */

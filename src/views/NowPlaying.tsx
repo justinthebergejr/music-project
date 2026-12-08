@@ -235,12 +235,26 @@ export function NowPlaying({
     fold.current.animations = animations;
     const timing = { duration: FOLD_MS, easing: FOLD_EASING };
     // Keep the frame cheap: only the two card boxes change size each frame. The open view
-    // holds its open height (pinned to the tab bar, the card's moving top edge uncovering
-    // or covering it) instead of re-laying out every row.
+    // holds its open height, pinned just above the tab bar (the card's moving top edge
+    // uncovering or covering it), instead of re-laying out every row.
     const view = context.querySelector<HTMLElement>('.np-context-body');
-    if (view) { view.style.height = ''; view.style.flex = ''; }
+    const heroBox = hero.current;
+    const release = () => {
+      if (view) { view.style.height = ''; view.style.flex = ''; }
+      if (heroBox) heroBox.style.marginTop = '';
+    };
+    release();
+    // Measure the end state exactly as it will be once the fold finishes: a closing view
+    // takes no room (it is only still mounted to fade out).
+    if (view && !sheetOpen) { view.style.height = '0px'; view.style.flex = 'none'; }
     const playerTo = player.getBoundingClientRect().height;
     const viewHeight = sheetOpen ? view?.getBoundingClientRect().height ?? 0 : from.view;
+    // The cover is centered by auto margins in the tall card; while the card's height
+    // glides that centre would drift and land with a drop. Hold its final margin instead.
+    if (heroBox && heroBox.offsetParent) heroBox.style.marginTop = getComputedStyle(heroBox).marginTop;
+    const tabs = context.querySelector<HTMLElement>('.np-tabs');
+    const tabsRoom = tabs ? tabs.offsetHeight + parseFloat(getComputedStyle(tabs).marginTop) + parseFloat(getComputedStyle(tabs).marginBottom) : 0;
+    context.style.setProperty('--fold-tabs', `${tabsRoom}px`);
     if (view && viewHeight > 0) { view.style.height = `${viewHeight}px`; view.style.flex = 'none'; }
     root.dataset.folding = '';
     const glide = player.animate([{ flex: `0 0 ${from.player}px` }, { flex: `0 0 ${playerTo}px` }], timing);
@@ -248,7 +262,7 @@ export function NowPlaying({
     glide.addEventListener('finish', () => {
       if (fold.current.token !== token) return;
       delete root.dataset.folding;
-      if (view) { view.style.height = ''; view.style.flex = ''; }
+      release();
     });
     const bodyTo = body.getBoundingClientRect();
     if (from.body.top !== bodyTo.top) {
@@ -265,6 +279,13 @@ export function NowPlaying({
       ], timing));
     }
     if (from.compact === compactPlayer) return;
+    // Unfolding: the strip's buttons come in with the title rather than popping in first.
+    if (!compactPlayer) {
+      for (const icon of root.querySelectorAll<HTMLElement>('.np-player > .np-top .ghost-icon')) {
+        animations.push(icon.animate([{ opacity: 0 }, { opacity: 1 }],
+          { duration: FOLD_MS * 0.6, delay: FOLD_MS * 0.3, easing: 'ease', fill: 'backwards' }));
+      }
+    }
     const incoming = root.querySelector<HTMLElement>(compactPlayer ? '.np-head .title-stack' : '.np-meta');
     if (incoming) {
       animations.push(incoming.animate([{ opacity: 0 }, { opacity: 1 }],
