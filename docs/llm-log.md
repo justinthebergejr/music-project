@@ -715,3 +715,13 @@ AAC-LC (`mp4a.40.2`) and skip HE-AAC when anything else exists. Stream lookups a
 the source's own length (`durationSec`); the player uses it when the track's metadata has
 none, so a wrong element duration can't stretch the scrubber or keep the end watchdog from
 advancing.
+
+## 39. Queue prefetch in video mode warms the music video, not the album track
+
+With video mode on, the next song plays from its music video (picture plus that
+recording's audio), so the 4 s prefetch now looks up the next song's video, starts its
+stream and warms the video's audio; a song without a video gets its own audio as before.
+Lookups and started streams are shared module caches in `useMusicVideo` (streams reused for
+10 min). When a warmed song starts, App goes straight to the video's audio instead of
+starting the album track and swapping after the first frame; if the video then fails the
+existing swap effect falls back to the track's own audio.

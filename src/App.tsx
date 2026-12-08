@@ -15,7 +15,7 @@ import { musicTrack, type MusicItem } from './core/music/types';
 import type { Track } from './core/library/types';
 import { addToPlaylist, createPlaylist } from './core/platform/accountActions';
 import { usePlayer } from './features/player/usePlayer';
-import { useMusicVideo } from './features/player/useMusicVideo';
+import { prefetchMusicVideo, useMusicVideo, warmVideoFor } from './features/player/useMusicVideo';
 import { useAnalyserProbe } from './features/smoke/useAnalyserProbe';
 import { useToolchainStatus } from './features/smoke/useToolchainStatus';
 import { INITIAL_CHECKS, type Check, type CheckState } from './features/smoke/checks';
@@ -267,9 +267,34 @@ export default function App() {
   const nextTrack = !snapshot.shuffle && snapshot.repeat !== 'one' ? snapshot.queue[snapshot.index + 1] ?? null : null;
   useEffect(() => {
     if (!native || snapshot.state !== 'playing' || !nextTrack) return;
-    const timer = window.setTimeout(() => prefetchTrackSource(nextTrack), 4000);
+    const timer = window.setTimeout(() => {
+      if (!videoMode) { prefetchTrackSource(nextTrack); return; }
+      // Video mode plays a song from its music video (picture and that recording's sound),
+      // so warm those: the video stream and its audio. A song without one gets its own audio.
+      void prefetchMusicVideo(nextTrack).then((videoId) => prefetchTrackSource(videoId
+        ? { ...nextTrack, id: `yt:${videoId}`, durationSec: 0 } : nextTrack));
+    }, 4000);
     return () => window.clearTimeout(timer);
-  }, [native, nextTrack, snapshot.state]);
+  }, [native, nextTrack, snapshot.state, videoMode]);
+
+  // When a song whose video was warmed starts in video mode, go straight to the video's
+  // audio instead of starting the album track and swapping once the picture shows. If the
+  // video then fails, the swap effect above falls back to the track's own audio.
+  const startedId = snapshot.track?.id ?? null;
+  useEffect(() => {
+    const track = snapshot.track;
+    if (!native || !videoMode || !track || swap?.videoTrackId === track.id || track.id !== song?.id) return;
+    let active = true;
+    void warmVideoFor(track).then((videoId) => {
+      if (!active || !videoId || `yt:${videoId}` === track.id || player.getSnapshot().track?.id !== track.id) return;
+      setSwap({ original: track, videoTrackId: `yt:${videoId}` });
+      void player.replaceCurrent({ ...track, id: `yt:${videoId}`, durationSec: 0 }, player.currentTime())
+        .catch(() => setNotice('Music video audio failed'));
+    });
+    return () => { active = false; };
+    // Once per song start (the snapshot changes every tick, the track ID once per song).
+    // Turning video mode on mid-song keeps the usual swap, which waits for a picture.
+  }, [startedId]);
 
   // Bound the cache once per played track. The playing file is protected, as are local
   // library paths; `.part` downloads are skipped inside the Rust walk.
