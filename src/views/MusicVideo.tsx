@@ -53,7 +53,11 @@ export function MusicVideo({ url, playing, currentTime, rate = 1, onReady, onFai
     if (element.readyState >= 2) ready();
     // The picture's own shape, so an expanded view can size and round the picture itself.
     const shape = () => {
-      if (element.videoWidth && element.videoHeight) element.style.setProperty('--ar', String(element.videoWidth / element.videoHeight));
+      if (!element.videoWidth || !element.videoHeight) return;
+      const ratio = String(element.videoWidth / element.videoHeight);
+      element.style.setProperty('--ar', ratio);
+      // Siblings (the theater's controls) size themselves to the picture too.
+      element.parentElement?.style.setProperty('--video-ar', ratio);
     };
     shape();
     element.addEventListener('loadedmetadata', shape);

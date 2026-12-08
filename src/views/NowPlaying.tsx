@@ -723,7 +723,7 @@ function VideoTheater({
         if ((event.target === event.currentTarget || event.target === scrim.current) && mode === 'theater') onClose();
       }}>
       <div ref={scrim} className="vt-scrim" aria-hidden="true" />
-      <div ref={stage} className="vt-stage"
+      <div ref={stage} className="vt-stage" data-picture={pictureReady || undefined}
         onMouseEnter={() => { setPointerInside(true); wake(); }}
         onMouseMove={() => { setKeyboardNav(false); setPointerInside(true); wake(); }}
         onMouseLeave={() => { window.clearTimeout(timer.current); setPointerInside(false); setIdle(false); }}

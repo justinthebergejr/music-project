@@ -1188,6 +1188,22 @@ h1, h2, h3, p { margin: 0; }
 .product-shell[data-ambient] .video-theater[data-mode='theater'] .vt-controls {
   background: radial-gradient(ellipse 75% 100% at 50% 100%, #0009, transparent);
 }
+/*
+ * Theater with a picture: the controls sit inside the video's own frame, along its bottom
+ * edge, instead of across the whole stage. Same geometry as the video above (centered,
+ * fit to the stage minus its margins); at least 640px wide so a narrow or portrait video
+ * still has room for the bar.
+ */
+.video-theater[data-mode='theater'] .vt-stage[data-picture] .vt-controls {
+  --vw: min(100cqw - 56px, (100cqh - 32px) * var(--video-ar, 1.7778));
+  --cw: min(100cqw - 56px, max(var(--vw), 640px));
+  left: calc((100cqw - var(--cw)) / 2);
+  right: calc((100cqw - var(--cw)) / 2);
+  bottom: calc((100cqh - var(--vw) / var(--video-ar, 1.7778)) / 2);
+  padding: 64px 22px 16px;
+  border-radius: 0 0 14px 14px;
+  background: linear-gradient(180deg, #0000 0%, #0000008c 55%, #000000c7 100%);
+}
 .vt-top, .vt-controls { transition: opacity 200ms ease; }
 .video-theater[data-controls-hidden] .vt-top,
 .video-theater[data-controls-hidden] .vt-controls {
