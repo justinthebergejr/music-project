@@ -22,6 +22,7 @@ import { INITIAL_CHECKS, type Check, type CheckState } from './features/smoke/ch
 import { useYouTubeAccount } from './features/account/useYouTubeAccount';
 import { LIKED_SONGS, useAccountLibrary } from './features/library/useAccountLibrary';
 import { useNavigation, type SearchFilter } from './features/navigation/useNavigation';
+import { prefetchArtist } from './features/music/useArtist';
 import { useHome } from './features/music/useHome';
 import { AppShell } from './views/AppShell';
 import { MiniPlayer } from './views/MiniPlayer';
@@ -105,6 +106,13 @@ export default function App() {
   // Only the explicit Cover Art Inspired scheme follows the cover; the others stay fixed.
   const palette = useAppPalette(settings.colorScheme, settings.customAccent, song?.artUrl ?? null);
   const rating = useRating(song?.source === 'youtube' ? song.id : null, connected);
+  // The Info tab shows the lead artist; read it while the song plays so opening it is instant.
+  const leadArtist = song?.artists?.[0]?.id ?? null;
+  useEffect(() => {
+    if (!native || !leadArtist || !/^UC[\w-]{1,62}$/u.test(leadArtist)) return;
+    const timer = window.setTimeout(() => prefetchArtist(leadArtist), 1500);
+    return () => window.clearTimeout(timer);
+  }, [native, leadArtist]);
   const { reload: reloadLibrary } = library;
   const reloadLiked = useCallback(() => reloadLibrary('songs'), [reloadLibrary]);
   const toggleLike = useToggleLike(setNotice, reloadLiked);
