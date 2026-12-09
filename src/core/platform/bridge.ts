@@ -38,7 +38,9 @@ const listener = (() => {
 
 function post(command: string, args: Record<string, unknown>, token: string | null): Promise<Response> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Malice-Listener': listener };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(`/api/${encodeURIComponent(command)}`, { method: 'POST', headers, body: JSON.stringify(args), credentials: 'omit' })
+  // Not `Authorization`: a login in front of the server (basic auth) needs that header.
+  if (token) headers['X-Malice-Token'] = token;
+  // `same-origin`, so the browser still sends that login, or its cookie, with each call.
+  return fetch(`/api/${encodeURIComponent(command)}`, { method: 'POST', headers, body: JSON.stringify(args), credentials: 'same-origin' })
     .catch(() => { throw 'Server unavailable'; });
 }

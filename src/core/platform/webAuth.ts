@@ -49,7 +49,7 @@ export const webDeviceCode = (): DeviceCode | null => device;
 /** Sign-in relay calls go straight to the server, never through `invoke` (no token yet). */
 async function relay<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const response = await fetch(`/api/${command}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args), credentials: 'omit',
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args), credentials: 'same-origin',
   });
   const body = await response.json().catch(() => null) as (T & { error?: string }) | null;
   if (!response.ok || !body) throw new Error(body?.error ?? 'Sign-in unavailable');
