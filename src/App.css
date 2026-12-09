@@ -777,20 +777,8 @@ h1, h2, h3, p { margin: 0; }
 .song-tile:hover .row-more { opacity: 1; }
 .song-tile .row-title { font-size: 14px; }
 .song-tile .row-subtitle { font-size: 12px; }
-.sign-in-prompt {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 40px 24px;
-  border-radius: 14px;
-  background: var(--surface);
-  text-align: center;
-}
 .sign-in-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; color: var(--accent); background: var(--accent-row); }
 .sign-in-icon .icon { width: 28px; height: 28px; }
-.sign-in-prompt h2 { font-family: var(--heading); font-size: 20px; font-weight: 700; }
-.sign-in-prompt .button-accent { height: 40px; }
 
 /* Source toolbar (Settings): URL + Resolve + Open file. */
 .source-toolbar { display: flex; align-items: center; gap: 8px; }
@@ -2151,6 +2139,11 @@ h1, h2, h3, p { margin: 0; }
 .setup-progress li[data-done]::before, .setup-progress li[aria-current]::before { background: var(--accent); }
 .setup-progress li[aria-current] { color: var(--text); }
 .setup-field { display: flex; flex-direction: column; gap: 10px; }
+.setup-input {
+  height: 46px; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 11px;
+  color: var(--text); background: var(--surface-2); font-size: 16px;
+}
+.setup-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .setup-label { color: var(--text-soft); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .setup-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .setup-theme {
@@ -2740,3 +2733,87 @@ h1, h2, h3, p { margin: 0; }
 .dialog .device-code:hover { border-color: var(--accent); }
 .dialog .device-hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 .dialog .device-open { display: inline-flex; align-items: center; text-decoration: none; border-radius: 8px; padding: 6px 10px; font-weight: 600; }
+
+/* ---- Phones (compact layout) --------------------------------------------------------
+   Two cards across, a full-width search, no desktop-only controls. */
+/* Title bar: back only (the forward button and the search filter live on the page). */
+.product-shell[data-layout='compact'] .title-bar { gap: 6px; padding-left: 0; }
+.product-shell[data-layout='compact'] .history-buttons button + button,
+.product-shell[data-layout='compact'] .search-box .select-trigger { display: none; }
+.product-shell[data-layout='compact'] .search-box input { font-size: 16px; } /* 16px stops iOS zooming in on focus */
+/* Cards: two columns in grids, rows show two with the next one peeking. */
+.product-shell[data-layout='compact'] .card-grid,
+.product-shell[data-layout='compact'] .card-grid-round { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+.product-shell[data-layout='compact'] .card-row { grid-auto-columns: calc((100% - 24px) / 2.25); gap: 12px; }
+.product-shell[data-layout='compact'] .page-header h1,
+.product-shell[data-layout='compact'] .greeting { font-size: 30px; }
+/* Track lists: no column header, tighter rows. */
+.product-shell[data-layout='compact'] .track-head { display: none; }
+/* Settings: the section list becomes one scrolling row of pills. */
+.product-shell[data-layout='compact'] .settings-page { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.product-shell[data-layout='compact'] .settings-nav {
+  position: static;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 0 -16px;
+  padding: 0 16px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.product-shell[data-layout='compact'] .settings-nav::-webkit-scrollbar { display: none; }
+.product-shell[data-layout='compact'] .settings-nav h1 { display: none; }
+.product-shell[data-layout='compact'] .settings-nav button { flex: none; height: 38px; gap: 8px; padding: 0 14px; border-radius: 999px; font-size: 14px; background: var(--surface-2); }
+.product-shell[data-layout='compact'] .settings-nav button .icon { width: 16px; height: 16px; }
+.product-shell[data-layout='compact'] .settings-header h2 { font-size: 24px; }
+.product-shell[data-layout='compact'] .settings-row { flex-wrap: wrap; }
+/* Discography: the header stacks; sort and view controls sit on their own line. */
+.product-shell[data-layout='compact'] .discography-header { gap: 12px; }
+.product-shell[data-layout='compact'] .discography-header h1 { font-size: 30px; }
+/* Theater and full screen are desktop views: the phone player sheet already has lyrics. */
+.product-shell[data-layout='compact'] .np-views,
+.product-shell[data-layout='compact'] .np-head-views,
+.product-shell[data-layout='compact'] .np-video-actions { display: none; }
+
+/* ---- Immersive: typography edit ------------------------------------------------------- */
+.type-view {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  animation: player-in 360ms ease both;
+}
+.type-backdrop, .type-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
+.type-backdrop { display: block; }
+.type-stage { perspective-origin: 50% 50%; pointer-events: none; }
+.type-world, .type-line { position: absolute; transform-style: preserve-3d; }
+.type-world { inset: 0; will-change: transform; }
+.type-line { left: 50%; top: 50%; width: 0; height: 0; will-change: transform, opacity, filter; }
+.type-word {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #fff;
+  line-height: 1;
+  white-space: pre;
+  transform-style: preserve-3d;
+  will-change: transform, opacity, filter;
+  text-shadow: 0 0.04em 0.3em rgb(0 0 0 / 0.35);
+}
+.type-word.is-emphasis {
+  color: var(--accent);
+  text-shadow: 0 0 0.35em color-mix(in srgb, var(--accent) 45%, transparent), 0 0.04em 0.3em rgb(0 0 0 / 0.35);
+}
+.type-word.type-echo {
+  color: transparent;
+  text-shadow: none;
+  -webkit-text-stroke: 1.5px var(--accent);
+}
+.type-word.type-backing { color: rgb(255 255 255 / 0.92); }
+/* The second singer in a duet: a touch of the accent in their words. */
+.type-line.is-alt .type-word:not(.is-emphasis):not(.type-echo) { color: color-mix(in srgb, var(--accent) 28%, #fff); }
+.type-letter { display: inline-block; white-space: pre; transform-origin: 50% 60%; }
+.type-beat { display: inline-block; white-space: pre; transform-origin: 50% 80%; }

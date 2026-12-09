@@ -6,6 +6,7 @@ import {
   CACHE_SIZES_MB, CROSSFADES, SPEEDS, UI_SCALES, type LyricsProvider, type ProviderSetting, type Settings,
 } from '../../core/settings/settings';
 import { EqualizerDialog } from '../EqualizerDialog';
+import { NameInput } from '../NameInput';
 import { IntegrationsSection } from './IntegrationsSettings';
 import { openSoundSettings } from '../../features/integrations/integrations';
 import { customPalette } from '../../core/theme/tokens';
@@ -257,6 +258,12 @@ function AccountSection(props: SettingsPageProps) {
 
   return (
     <>
+      <Group label="You">
+        <Row title="Display name" hint="What the greeting calls you. Leave empty to use your account's name." htmlFor="display-name">
+          <NameInput id="display-name" className="settings-input" value={settings.displayName}
+            placeholder={profile?.name?.split(/\s+/u)[0] ?? 'Your name'} onSave={(displayName) => onChange({ displayName })} />
+        </Row>
+      </Group>
       <Group label="Account">
         <div className="settings-row account-row">
           {profile?.photoUrl ? <Artwork url={profile.photoUrl} round icon="user" /> : <span className="account-initial">{connected ? initial : <Icon name="user" />}</span>}

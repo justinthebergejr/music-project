@@ -50,3 +50,10 @@ it('remembers lyric timing per song, clamped, and forgets a reset', () => {
   expect(JSON.parse(localStorage.getItem('malice.lyrics.offsets') ?? '{}')).not.toHaveProperty('yt:aaaaaaaaaaa');
   expect(lyricsOffset(null)).toBe(0);
 });
+
+it('keeps the display name short, on one line, and empty by default', () => {
+  expect(parseSettings({}).displayName).toBe('');
+  expect(parseSettings({ displayName: '  Justin \n Jr ' }).displayName).toBe('Justin Jr');
+  expect(parseSettings({ displayName: 'x'.repeat(80) }).displayName).toHaveLength(40);
+  expect(parseSettings({ displayName: 42 }).displayName).toBe('');
+});

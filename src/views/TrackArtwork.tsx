@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { highResolutionArtworkUrl, safeArtworkUrl } from '../core/library/artwork';
+import { useCover } from '../features/library/useCover';
 
 /** A keyed image boundary resets a failed request when the artwork URL changes. */
 export function TrackArtwork({ url, title }: { url: string | null; title: string | null }) {
-  const safe = safeArtworkUrl(url);
+  const safe = useCover(safeArtworkUrl(url));
   return <ArtworkImage key={safe ?? 'placeholder'} url={safe} title={title} />;
 }
 

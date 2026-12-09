@@ -7,14 +7,12 @@ import { Icon, PlayingBars } from '../Icon';
 import { Artwork, ArtistNames, LikedArt, MediaCard, Status, subtitleFor } from '../media';
 import { LIKED_SONGS } from '../../features/library/useAccountLibrary';
 import { useMusic } from '../MusicContext';
-import { SignInPrompt } from './SignInPrompt';
-import type { SignInPromptProps } from './LibraryPage';
 
 type HomeState = ReturnType<typeof useHome>;
 
 /** Greeting, what was played recently on this device, and the account's YouTube Music home shelves. */
-export function HomePage({ home, connected, signIn, name }: {
-  home: HomeState; connected: boolean; signIn: SignInPromptProps; name: string | null;
+export function HomePage({ home, name }: {
+  home: HomeState; name: string | null;
 }) {
   const recent = useRecentlyPlayed();
   const sentinel = useRef<HTMLDivElement>(null);
@@ -36,8 +34,6 @@ export function HomePage({ home, connected, signIn, name }: {
         <CardShelf shelf={{ title: 'Recently played', strapline: null, layout: 'cards', items: recent }} />
       )}
 
-      {!connected && <SignInPrompt {...signIn} />}
-
       {home.chips.length > 0 && (
         <div className="mood-chips" role="group" aria-label="Moods">
           <button type="button" aria-pressed={home.chip === null} onClick={() => home.choose(null)}>All</button>
@@ -54,8 +50,7 @@ export function HomePage({ home, connected, signIn, name }: {
 
       <Status busy={home.busy} skeleton={home.shelves.length === 0 ? 'shelves' : undefined}
         error={home.error} onRetry={home.retry}
-        empty={!home.busy && !home.error && home.shelves.length === 0 && signIn.nativeAvailable ? 'Nothing here yet' : null} />
-      {!signIn.nativeAvailable && <p className="view-status">Desktop app required</p>}
+        empty={!home.busy && !home.error && home.shelves.length === 0 ? 'Nothing here yet' : null} />
       <div ref={sentinel} aria-hidden="true" />
     </div>
   );

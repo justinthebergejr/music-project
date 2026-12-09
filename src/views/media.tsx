@@ -9,6 +9,7 @@ import { formatTime } from '../core/player/formatTime';
 import { Icon, PlayingBars, type IconName } from './Icon';
 import { useMusic } from './MusicContext';
 import { browseMusic } from '../core/platform/music';
+import { useCover } from '../features/library/useCover';
 
 /** Remote cover with a quiet fallback. Never substitutes invented art. */
 export function Artwork({ url, round, large, icon = 'album', className, fallback }: {
@@ -16,7 +17,7 @@ export function Artwork({ url, round, large, icon = 'album', className, fallback
   /** Shown instead of the icon when there is no usable image (missing, or every source failed). */
   fallback?: ReactNode;
 }) {
-  const safe = safeArtworkUrl(url);
+  const safe = useCover(safeArtworkUrl(url));
   return <ArtworkImage key={safe ?? 'none'} url={safe} round={round} large={large} icon={icon} className={className} fallback={fallback} />;
 }
 

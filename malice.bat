@@ -2,6 +2,7 @@
 rem Malice: build and run.
 rem   malice.bat        release build (fast, low memory, no console window), then launch
 rem   malice.bat dev    live-reload dev build with logs in this window
+rem   malice.bat web    web version: build the browser app, run malice-server on http://127.0.0.1:8787
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -22,6 +23,8 @@ if not exist node_modules (
   call npm install || goto :fail
 )
 
+if /i "%~1"=="web" goto :web
+
 if /i "%~1"=="dev" (
   call npm run tauri dev
   exit /b !errorlevel!
@@ -33,6 +36,25 @@ call npm run tauri build -- --no-bundle || goto :fail
 echo Launching...
 start "" "%~dp0src-tauri\target\release\malice.exe"
 exit /b 0
+
+:web
+rem Google sign-in settings from .env, if there is one (KEY=value lines, # for comments).
+if exist .env (
+  for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env") do set "%%A=%%B"
+)
+if not defined MALICE_GOOGLE_CLIENT_ID if defined GOOGLE_CLIENT_ID set "MALICE_GOOGLE_CLIENT_ID=!GOOGLE_CLIENT_ID!"
+if not defined MALICE_GOOGLE_CLIENT_SECRET if defined GOOGLE_CLIENT_SECRET set "MALICE_GOOGLE_CLIENT_SECRET=!GOOGLE_CLIENT_SECRET!"
+if not defined MALICE_GOOGLE_CLIENT_ID echo No Google client set: the web app runs signed out ^(see docs\web.md^).
+
+echo Building the web app...
+call npm run build:web || goto :fail
+echo.
+echo Starting malice-server. The first run compiles it ^(a few minutes^).
+echo When it says it is listening, open http://127.0.0.1:8787
+echo Press Ctrl+C here to stop it.
+echo.
+call npm run server
+exit /b !errorlevel!
 
 :find_rc
 rem 1) Newest Windows SDK that has an x64 rc.exe.

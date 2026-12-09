@@ -277,6 +277,7 @@ fn run(app: &App, command: &str, value: Value, auth: Option<music::Auth<'_>>, li
         }
         "music_artist" => { let a: Id = args(value)?; json_of(music::artist(&a.id, auth)?) }
         "music_radio" => { let a: VideoId = args(value)?; json_of(music::radio(&a.video_id, auth)?) }
+        "music_cover" => { let a: VideoId = args(value)?; json_of(artwork::music_cover(&a.video_id)) }
         "music_video_for" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct A { video_id: String, title: String, artist: String }
             let a: A = args(value)?;

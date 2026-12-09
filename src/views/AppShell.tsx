@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { CORAL_PALETTE, type ArtworkPalette } from '../core/theme/tokens';
 import { NEUTRAL_GRADIENT } from '../core/theme/palette';
-import { isMac } from '../core/platform/window';
+import { macTrafficLights } from '../core/platform/window';
 import { AmbientBackground } from './AmbientBackground';
 
 export { Icon } from './Icon';
@@ -30,7 +30,7 @@ export function AppShell({ children, player, titleBar, nav, overlay, palette = C
   } as CSSProperties;
   return (
     <div className="product-shell" style={style} data-nav={navExpanded ? 'expanded' : 'rail'}
-      data-player={playerCollapsed ? 'mini' : 'full'} data-mac={isMac || undefined}
+      data-player={playerCollapsed ? 'mini' : 'full'} data-mac={macTrafficLights() || undefined}
       data-layout={compact ? 'compact' : undefined} data-player-open={compact && playerOpen ? true : undefined}
       data-artwork-inspired={artworkInspired || undefined}
       data-ambient={artworkInspired && palette.gradient ? true : undefined}>

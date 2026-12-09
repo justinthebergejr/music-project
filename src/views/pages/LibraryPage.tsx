@@ -8,14 +8,13 @@ import {
 } from '../media';
 import { useMusic } from '../MusicContext';
 import { Icon } from '../Icon';
-import { SignInPrompt } from './SignInPrompt';
 
 type Sort = 'recent' | 'name';
 
-export function LibraryPage({ tab, onTab, sections, onMore, onRetry, connected, signIn }: {
+export function LibraryPage({ tab, onTab, sections, onMore, onRetry, connected }: {
   tab: LibraryTab; onTab: (tab: LibraryTab) => void;
   sections: Record<LibrarySection, SectionState>; onMore: (section: LibrarySection) => void;
-  onRetry: (section: LibrarySection) => void; connected: boolean; signIn: SignInPromptProps;
+  onRetry: (section: LibrarySection) => void; connected: boolean;
 }) {
   const music = useMusic();
   const [filter, setFilter] = useState('');
@@ -37,7 +36,7 @@ export function LibraryPage({ tab, onTab, sections, onMore, onRetry, connected, 
     return (
       <div className="page">
         <header className="page-header"><h1>Your Library</h1></header>
-        <SignInPrompt {...signIn} />
+        <p className="view-status">Sign in from your profile picture or Settings to see your library.</p>
       </div>
     );
   }
@@ -117,4 +116,3 @@ export function firstPlayable(items: MusicItem[]): number {
   return Math.max(0, items.findIndex((item) => item.kind === 'song' && item.available));
 }
 
-export interface SignInPromptProps { nativeAvailable: boolean; busy: boolean; phase: string; error: string | null; onConnect: () => void }

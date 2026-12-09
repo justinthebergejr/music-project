@@ -5,7 +5,11 @@ import { isTauri } from './runtime';
  * Windows draws Malice's own title bar controls. macOS keeps its native traffic lights
  * over an overlay title bar (see `tauri.macos.conf.json`).
  */
-export const isMac = typeof navigator !== 'undefined' && /Mac/u.test(navigator.userAgent);
+// iPhones say "like Mac OS X" and iPads say "Macintosh": a touch screen rules both out.
+export const isMac = typeof navigator !== 'undefined' && /Mac/u.test(navigator.userAgent)
+  && !/iPhone|iPad|iPod/u.test(navigator.userAgent) && (navigator.maxTouchPoints ?? 0) < 2;
+/** The desktop app on macOS: the traffic lights sit over the title bar, so it leaves room. */
+export const macTrafficLights = () => isTauri() && isMac;
 export const customWindowControls = () => isTauri() && !isMac;
 
 export const minimizeWindow = () => getCurrentWindow().minimize();
