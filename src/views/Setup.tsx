@@ -1,14 +1,16 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { AccountPhase, AccountProfile } from '../core/platform/account';
-import { closeWindow, customWindowControls, isMac, minimizeWindow, toggleMaximizeWindow } from '../core/platform/window';
+import { closeWindow, customWindowControls, macTrafficLights, minimizeWindow, toggleMaximizeWindow } from '../core/platform/window';
 import { CROSSFADES, type ColorScheme, type Settings, type ThemeMode } from '../core/settings/settings';
 import type { ArtworkPalette } from '../core/theme/tokens';
 import { Icon, LogoWordmark, type IconName } from './Icon';
 import { ColorSchemePicker } from './ColorSchemePicker';
+import { NameInput } from './NameInput';
 
-type Step = 'welcome' | 'look' | 'listening' | 'account';
+type Step = 'welcome' | 'name' | 'look' | 'listening' | 'account';
 const STEPS: { id: Step; label: string }[] = [
   { id: 'welcome', label: 'Welcome' },
+  { id: 'name', label: 'You' },
   { id: 'look', label: 'Look' },
   { id: 'listening', label: 'Listening' },
   { id: 'account', label: 'Account' },
@@ -76,6 +78,23 @@ export function Setup({ settings, onChange, palette, account, nativeAvailable, o
         <div className="setup-actions">
           <button type="button" className="text-button" onClick={onDone}>Skip setup</button>
           <button type="button" className="button-accent" onClick={() => go(1)}>Get started</button>
+        </div>
+      </section>
+    );
+  } else if (step === 'name') {
+    body = (
+      <section className="setup-section" aria-labelledby="setup-title">
+        <h1 id="setup-title">What's your name?</h1>
+        <p className="setup-lead">For the greeting on Home. You can change it in Settings.</p>
+        <div className="setup-field">
+          <label className="setup-label" htmlFor="setup-name">Name</label>
+          <NameInput id="setup-name" className="setup-input" value={settings.displayName} autoFocus
+            placeholder={account.profile?.name?.split(/\s+/u)[0] ?? 'Your name'}
+            onSave={(displayName) => onChange({ displayName })} onSubmit={() => go(index + 1)} />
+        </div>
+        <div className="setup-actions">
+          <button type="button" className="text-button" onClick={() => go(index - 1)}>Back</button>
+          <button type="button" className="button-accent" onClick={() => go(index + 1)}>Continue</button>
         </div>
       </section>
     );
@@ -166,7 +185,7 @@ export function Setup({ settings, onChange, palette, account, nativeAvailable, o
   }
 
   return (
-    <div className="setup" style={style} data-mac={isMac || undefined}>
+    <div className="setup" style={style} data-mac={macTrafficLights() || undefined}>
       <header className="setup-bar" data-tauri-drag-region>
         {customWindowControls() && (
           <div className="window-controls">

@@ -72,7 +72,7 @@ Also carries the fixes from the owner's issue list that came before it.
   answer is the first in this order that has the song; settles early, 12 s cap:
   1. Spicy Lyrics — **stub, returns nothing**: its API takes Spotify track IDs + a Spotify
      session token and its own terms gate. Needs a Spotify sign-in (Phase 4 setting).
-  2. BiniLyrics — `lyrics-api.binimum.org` → TTML (word sync). Works.
+  2. BiniLyrics — `lrc.red/api/v1` (formerly `lyrics-api.binimum.org`, kept as fallback) → TTML (word sync). Works.
   3. Musixmatch — desktop API (`apic-desktop.musixmatch.com`). Anonymous "guest" tokens
      (all zeros) return **decoy placeholder lyrics**, so guest tokens are rejected; works
      only if `token.get` hands out a real token (or once a user token setting exists).

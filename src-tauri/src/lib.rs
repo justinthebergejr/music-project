@@ -200,6 +200,13 @@ async fn music_radio(state: State<'_, account::AccountState>, video_id: String) 
         .await.map_err(|_| "Music task failed".to_string())?
 }
 
+/// A song's square album cover, for lists that only carry its video thumbnail, or null.
+#[tauri::command]
+async fn music_cover(video_id: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || artwork::music_cover(&video_id))
+        .await.map_err(|_| "Music task failed".to_string())
+}
+
 /// The music video for a track, if there is one worth showing (see `music::music_video`).
 #[tauri::command]
 async fn music_video_for(state: State<'_, account::AccountState>, video_id: String, title: String, artist: String) -> Result<Option<String>, String> {
@@ -710,6 +717,7 @@ pub fn run() {
             music_home,
             music_video_for,
             music_radio,
+            music_cover,
             artist_logo,
             discord_presence,
             lastfm_status,

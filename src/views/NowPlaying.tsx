@@ -20,6 +20,7 @@ import { SongAbout } from './SongAbout';
 import { useLyrics, type LyricsState } from '../features/lyrics/useLyrics';
 import type { MusicItem } from '../core/music/types';
 import { MusicVideo } from './MusicVideo';
+import { TypographyView } from './TypographyView';
 import type { VideoStatus } from '../features/player/useMusicVideo';
 import {
   MORPH_MS, fit, flyBetween, grabFrame, reducedMotion, showPoster, usePresence, useSizeMorph, videoAspect,
@@ -566,6 +567,8 @@ export function NowPlaying({
  * - `fullscreen` enters OS desktop fullscreen across the monitor and surfaces top-right
  *   Minimize / Maximize / Close controls on hover alongside the bottom media bar.
  */
+const IMMERSIVE_KEY = 'malice.immersive.style';
+
 function VideoTheater({
   mode, leaving, url, loading, lyrics, lyricTime, onLyricSeek, like, options, rate, albumLink, onOpenAlbum, videoMode, onVideoMode, videoUnavailable, artUrl, takeOrigin, landing, onHandBack,
   currentTime, onReady, onFailed, playing, title, artist, artists, transport, onTogglePlay,
@@ -617,6 +620,14 @@ function VideoTheater({
   onClose: () => void;
 }) {
   const [pointerInside, setPointerInside] = useState(false);
+  // Immersive mode shows the song as cover + lyrics, or as a typography edit. Remembered.
+  const [immersiveStyle, setImmersiveStyle] = useState<'lyrics' | 'type'>(() => {
+    try { return localStorage.getItem(IMMERSIVE_KEY) === 'type' ? 'type' : 'lyrics'; } catch { return 'lyrics'; }
+  });
+  const chooseImmersive = (next: 'lyrics' | 'type') => {
+    setImmersiveStyle(next);
+    try { localStorage.setItem(IMMERSIVE_KEY, next); } catch { /* preference only */ }
+  };
   const [idle, setIdle] = useState(false);
   const [keyboardNav, setKeyboardNav] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -630,6 +641,7 @@ function VideoTheater({
   const lastUrl = useRef<string | null | undefined>(undefined);
   const [shownUrl, setShownUrl] = useState<string | null>(null);
   const pictureReady = url !== null && shownUrl === url;
+  const typeStyle = immersiveStyle === 'type';
   const lyricText = lyrics.status === 'ready' && !lyrics.lyrics.instrumental && lyrics.lyrics.lines.some((line) => line.text.trim());
   // Cover on the left with lyrics on the right; centered when the song has none.
   const songLayout = lyrics.status === 'loading' || lyricText ? 'split' : 'center';
@@ -798,18 +810,22 @@ function VideoTheater({
           if ((event.target as HTMLElement).closest('button, input')) return;
           onSwitchMode(mode === 'fullscreen' ? 'theater' : 'fullscreen');
         }}>
-        <AmbientBackground className="vt-song" hidden={pictureReady} />
+        {/* Under the typography canvas there is nothing to show; hiding it means even a dropped frame stays dark. */}
+        <AmbientBackground className="vt-song" hidden={pictureReady || typeStyle} />
         <div ref={poster} className="video-poster" aria-hidden="true" />
-        <div className="vt-cover" data-layout={songLayout} data-hidden={pictureReady ? true : undefined}>
+        {!pictureReady && typeStyle && (
+          <TypographyView lyrics={lyrics} currentTime={lyricTime} />
+        )}
+        {!typeStyle && <div className="vt-cover" data-layout={songLayout} data-hidden={pictureReady ? true : undefined}>
           <TrackArtwork url={artUrl} title={title} />
-        </div>
-        {!pictureReady && (
+        </div>}
+        {!pictureReady && !typeStyle && (
           <div className="vt-caption" data-layout={songLayout}>
             <h2>{title}</h2>
             {artist && <p>{artist.split(' • ')[0]}</p>}
           </div>
         )}
-        {!pictureReady && songLayout === 'split' && (
+        {!pictureReady && !typeStyle && songLayout === 'split' && (
           <div className="vt-lyrics">
             <LyricsView state={lyrics} currentTime={lyricTime} onSeek={onLyricSeek} variant="theater" />
           </div>
@@ -868,6 +884,11 @@ function VideoTheater({
                   onChange={(event) => onVolume(Number(event.target.value))} />
               </div>
               <div className="vt-view-buttons">
+                {!pictureReady && (
+                  <button type="button" className="ghost-icon" aria-pressed={typeStyle}
+                    aria-label={typeStyle ? 'Show lyrics' : 'Typography edit'} title={typeStyle ? 'Lyrics' : 'Typography edit'}
+                    onClick={() => chooseImmersive(typeStyle ? 'lyrics' : 'type')}><Icon name="typography" /></button>
+                )}
                 {onVideoMode && (videoUnavailable
                   ? <button type="button" className="ghost-icon" aria-label="No music video" title="No music video" disabled><Icon name="video" /></button>
                   : <button type="button" className="ghost-icon" aria-label={videoMode ? 'Show song' : 'Show music video'}

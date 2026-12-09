@@ -268,6 +268,10 @@ specs/                 one spec per module, written before the code
 | Days 10–11 | Security pass: lyric-rendering XSS, parser DoS caps, rate limiting, dependency audit |
 | Days 12–14 | Demo hardening, offline rehearsal, write-up, buffer |
 
+## Credits
+
+Tempo data from [GetSongBPM](https://getsongbpm.com).
+
 ## License
 
 MIT — see [`LICENSE`](LICENSE).

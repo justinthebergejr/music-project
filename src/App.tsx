@@ -47,6 +47,7 @@ import { AddToPlaylist, PlaylistForm } from './views/PlaylistDialogs';
 import { DeviceSignIn } from './views/DeviceSignIn';
 import type { MenuEntry } from './views/ContextMenu';
 import { useSettings } from './features/settings/useSettings';
+import { useMediaSession } from './features/player/useMediaSession';
 import { getSettings, updateSettings } from './core/settings/settings';
 import { useIntegrations } from './features/integrations/useIntegrations';
 import { musicRadio } from './core/platform/music';
@@ -191,6 +192,15 @@ export default function App() {
       void player.replaceCurrent(original, player.currentTime()).catch(() => setNotice('Track audio failed'));
     }
   }, [musicVideo.status, musicVideo.videoId, pictureUp, player, snapshot.track, song?.id, swap, videoMode]);
+
+  // Theater and full screen are desktop views; the phone layout's player sheet covers them.
+  useEffect(() => {
+    if (!compact) return;
+    setVideoView((view) => {
+      if (view !== 'inline') void setFullscreenWindow(false).catch(() => undefined);
+      return 'inline';
+    });
+  }, [compact, videoView]);
 
   // Searching or opening a page leaves theater and full screen (and the compact player sheet).
   const routeRef = useRef(route);
@@ -438,6 +448,12 @@ export default function App() {
     else void player.play();
   }, [player, snapshot.state]);
 
+  useMediaSession(snapshot, song, {
+    play: () => void player.play(), pause: () => player.pause(),
+    previous: () => void player.previous(), next: () => void player.next(),
+    seek: (seconds) => player.seek(seconds),
+  }, settings.playbackRate);
+
   const seekTest = useCallback(async () => {
     if (!snapshot.track || snapshot.durationSec <= 0) {
       setCheck('seek', 'fail', 'load a track first');
@@ -619,19 +635,14 @@ export default function App() {
     go({ name: 'search', query: text, filter });
   };
 
-  const signIn = {
-    nativeAvailable: native, busy: account.busy, phase: account.phase, error: account.error,
-    onConnect: () => void account.connect(),
-  };
 
   const page = (() => {
     switch (route.name) {
       case 'home':
-        return <HomePage home={home} connected={connected} signIn={signIn}
-          name={account.profile?.name?.split(/\s+/u)[0] ?? null} />;
+        return <HomePage home={home} name={settings.displayName || (account.profile?.name?.split(/\s+/u)[0] ?? null)} />;
       case 'library':
         return <LibraryPage tab={route.tab} onTab={(tab) => go({ name: 'library', tab }, true)}
-          sections={library.sections} onMore={library.more} onRetry={library.reload} connected={connected} signIn={signIn} />;
+          sections={library.sections} onMore={library.more} onRetry={library.reload} connected={connected} />;
       case 'search':
         return <SearchPage query={route.query} filter={route.filter} nativeAvailable={native}
           onFilter={(value) => { setFilter(value); go({ ...route, filter: value }, true); }} />;

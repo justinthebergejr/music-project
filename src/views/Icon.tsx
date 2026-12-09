@@ -8,7 +8,7 @@ export type IconName =
   | 'panel-collapse' | 'panel-expand' | 'folder' | 'checks' | 'artist' | 'album' | 'sign-out'
   | 'verified' | 'channel' | 'video' | 'music' | 'fullscreen' | 'fullscreen-exit' | 'theater' | 'check'
   | 'lyrics' | 'info' | 'plus' | 'edit' | 'trash' | 'playlist-add' | 'arrow-up' | 'arrow-down' | 'speed' | 'palette'
-  | 'speaker' | 'plug' | 'sparkles' | 'waveform' | 'immersive';
+  | 'speaker' | 'plug' | 'sparkles' | 'waveform' | 'immersive' | 'typography';
 
 const PATHS: Record<IconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
@@ -20,6 +20,7 @@ const PATHS: Record<IconName, ReactNode> = {
   speed: <><path d="M4.5 17a8 8 0 1 1 15 0" /><path d="m12 13 4-4.5" /><circle cx="12" cy="13" r="1" /></>,
   speaker: <><rect x="6" y="3.5" width="12" height="17" rx="2.5" /><circle cx="12" cy="14" r="3" /><circle cx="12" cy="7.5" r="1" /></>,
   plug: <><path d="M9 3.5v4M15 3.5v4M7 7.5h10v3.5a5 5 0 0 1-10 0z" /><path d="M12 16v4.5" /></>,
+  typography: <><path d="M4 7V5h10v2M9 5v14M7 19h4" /><path d="M14 12v-1h6v1M17 11v8M15.5 19h3" /></>,
   sparkles: <><path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z" /><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" /></>,
   waveform: <path d="M3.5 12h2M7.5 8v8M11 5v14M14.5 9v6M18 7v10M20.5 12h0" />,
   immersive: <><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /><path d="M9 15.5V9l6 3.2z" /></>,

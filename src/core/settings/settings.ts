@@ -33,6 +33,8 @@ export const CACHE_SIZES_MB = [512, 1024, 2048, 4096, 8192] as const;
 export interface Settings {
   /** First-run setup finished (or skipped). */
   setupDone: boolean;
+  /** What the greeting calls you; empty uses the signed-in account's first name. */
+  displayName: string;
   colorScheme: ColorScheme;
   /** `#rrggbb`, used when `colorScheme` is `custom`. */
   customAccent: string;
@@ -67,6 +69,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   setupDone: false,
+  displayName: '',
   colorScheme: 'default',
   customAccent: '#b46cff',
   motion: 'system',
@@ -98,6 +101,7 @@ export function parseSettings(raw: unknown): Settings {
     allowed.includes(candidate as T) ? candidate as T : fallback;
   return {
     setupDone: value.setupDone === true,
+    displayName: cleanName(value.displayName),
     colorScheme: pick(value.colorScheme, ['default', 'custom', 'artwork'] as const, DEFAULT_SETTINGS.colorScheme),
     customAccent: typeof value.customAccent === 'string' && HEX.test(value.customAccent.toLowerCase())
       ? value.customAccent.toLowerCase() : DEFAULT_SETTINGS.customAccent,
@@ -125,6 +129,14 @@ export function parseSettings(raw: unknown): Settings {
       ? value.discordAppId.trim() : '',
     lastfm: value.lastfm === true,
   };
+}
+
+export const NAME_MAX = 40;
+
+/** A short, single-line name with no control characters. */
+export function cleanName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\u0000-\u001f\u007f]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, NAME_MAX);
 }
 
 /** The saved order, then any source added since (switched on), each name once. */

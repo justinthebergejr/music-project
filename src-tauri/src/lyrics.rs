@@ -212,27 +212,39 @@ fn usable(lyrics: &Lyrics) -> bool {
 
 // ---- Providers ------------------------------------------------------------------
 
-/// BiniLyrics: a match lookup that points at a TTML file.
+/// BiniLyrics' catalogue: now at lrc.red, with the old address (which redirects there today)
+/// kept as a fallback.
+const BINI_ENDPOINTS: [&str; 2] = ["https://lrc.red/api/v1", "https://lyrics-api.binimum.org/"];
+
+/// BiniLyrics: a match lookup that points at a TTML file (Apple Music's lyrics, word-timed
+/// where it has them).
 fn bini_lyrics(agent: &ureq::Agent, query: &Query) -> Option<Lyrics> {
-    let mut url = Url::parse("https://lyrics-api.binimum.org/").ok()?;
+    let found = BINI_ENDPOINTS.iter().find_map(|base| bini_lookup(agent, base, query))?;
+    let target = query.duration_sec as f64;
+    let off = |hit: &serde_json::Value| match hit.get("duration").and_then(|v| v.as_f64()) {
+        Some(duration) if target > 0.0 => ((duration - target).abs() * 10.0) as u64,
+        _ => 0,
+    };
+    // Closest length first; among equally close, word timing beats line timing.
+    let best = found.get("results")?.as_array()?.iter()
+        .filter(|hit| hit.get("lyricsUrl").and_then(|v| v.as_str()).is_some())
+        .min_by_key(|hit| (off(hit), u8::from(hit.get("timing_type").and_then(|v| v.as_str()) != Some("word"))))?;
+    if target > 0.0 && best.get("duration").and_then(|v| v.as_f64()).is_some_and(|d| (d - target).abs() > 6.0) { return None; }
+    let ttml_url = best.get("lyricsUrl")?.as_str()?;
+    let ttml_url = Url::parse(ttml_url).ok().filter(|u| u.scheme() == "https")?;
+    Some(Lyrics { source: "BiniLyrics".into(), ..parse_ttml(&get(agent, ttml_url.as_str())?)? })
+}
+
+/// One catalogue search: the matches as JSON, or None if that address didn't answer.
+fn bini_lookup(agent: &ureq::Agent, base: &str, query: &Query) -> Option<serde_json::Value> {
+    let mut url = Url::parse(base).ok()?;
     {
         let mut pairs = url.query_pairs_mut();
         pairs.append_pair("track", &query.title).append_pair("artist", &query.artist);
         if let Some(album) = &query.album { pairs.append_pair("album", album); }
         if query.duration_sec > 0 { pairs.append_pair("duration", &query.duration_sec.to_string()); }
     }
-    let found: serde_json::Value = serde_json::from_str(&get(agent, url.as_str())?).ok()?;
-    let target = query.duration_sec as f64;
-    let best = found.get("results")?.as_array()?.iter()
-        .filter(|hit| hit.get("lyricsUrl").and_then(|v| v.as_str()).is_some())
-        .min_by_key(|hit| match hit.get("duration").and_then(|v| v.as_f64()) {
-            Some(duration) if target > 0.0 => ((duration - target).abs() * 10.0) as u64,
-            _ => 0,
-        })?;
-    if target > 0.0 && best.get("duration").and_then(|v| v.as_f64()).is_some_and(|d| (d - target).abs() > 6.0) { return None; }
-    let ttml_url = best.get("lyricsUrl")?.as_str()?;
-    let ttml_url = Url::parse(ttml_url).ok().filter(|u| u.scheme() == "https")?;
-    Some(Lyrics { source: "BiniLyrics".into(), ..parse_ttml(&get(agent, ttml_url.as_str())?)? })
+    serde_json::from_str(&get(agent, url.as_str())?).ok()
 }
 
 /// Musixmatch, through its desktop client's API: word timing (richsync) when the song has
